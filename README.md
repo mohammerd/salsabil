@@ -31,7 +31,7 @@ The current dashboard is a foundation build. It does not read personal accounts,
 apps/web/              Next.js dashboard
 services/api/          FastAPI backend
 supabase/migrations/   Postgres schema and RLS
- docs/                  Architecture, safety and roadmap
+docs/                   Architecture, safety and roadmap
 .github/workflows/     CI
 ```
 
@@ -62,8 +62,8 @@ uvicorn salsabil_api.main:app --reload --port 8000
 
 Never commit OAuth secrets, access or refresh tokens, Supabase service-role keys, model keys, phone-provider credentials or `.env` files. Keep tokens in an encrypted secret manager. Outbound calls stay disabled until owner-only allowlists, quiet hours, call limits, duration limits and spending caps are configured.
 
-Read [AGENTS.md](AGENTS.md), [docs/architecture.md](docs/architecture.md), [docs/security.md](docs/security.md) and [docs/roadmap.md](docs/roadmap.md) before contributing.
+Read [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [docs/architecture.md](docs/architecture.md), [docs/security.md](docs/security.md) and [docs/roadmap.md](docs/roadmap.md) before contributing.
 
 ## License
 
-MIT. Third-party dependencies retain their own licences.
+MIT. Third-party dependencies retain their own licences. See [LICENSE](LICENSE).
