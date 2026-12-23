@@ -137,9 +137,30 @@ create policy "users view their own briefing runs" on public.briefing_runs
   for select to authenticated
   using (user_id = (select auth.uid()));
 
+-- RLS and grants are separate controls. Remove inherited client access before
+-- restoring only the operations required by the browser application.
+revoke all on table
+  public.user_preferences,
+  public.connected_accounts,
+  public.reminders,
+  public.approval_requests,
+  public.activity_events,
+  public.briefing_runs
+from public, anon, authenticated;
+
 grant select, insert, update, delete on public.user_preferences to authenticated;
 grant select on public.connected_accounts to authenticated;
 grant select, insert, update, delete on public.reminders to authenticated;
 grant select on public.approval_requests to authenticated;
 grant select on public.activity_events to authenticated;
 grant select on public.briefing_runs to authenticated;
+
+-- Server-side connector jobs use service_role after validating the owning user.
+grant all on table
+  public.user_preferences,
+  public.connected_accounts,
+  public.reminders,
+  public.approval_requests,
+  public.activity_events,
+  public.briefing_runs
+to service_role;
