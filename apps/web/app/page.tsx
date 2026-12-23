@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 type IconName = "activity" | "arrow" | "calendar" | "clock" | "close" | "github" | "grid" | "inbox" | "info" | "link" | "lock" | "mail" | "menu" | "moon" | "shield" | "sparkles" | "tasks" | "telescope";
 
 function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
-  const paths: Record<IconName, React.ReactNode> = {
+  const paths: Record<IconName, ReactNode> = {
     activity: <><path d="M3 12h4l3-8 4 16 3-8h4" /></>,
     arrow: <><path d="M5 12h14M12 5l7 7-7 7" /></>,
     calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
@@ -77,9 +77,7 @@ function getDateLabel() {
 export default function Home() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
-  const [today, setToday] = useState("Your personal workspace");
 
-  useEffect(() => { setToday(getDateLabel()); }, []);
   useEffect(() => {
     if (!dialog) return;
     const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") setDialog(null); };
@@ -119,7 +117,7 @@ export default function Home() {
             <button className="icon-button mobile-menu" aria-label="Open navigation" aria-expanded={menuOpen} aria-controls="primary-navigation" onClick={() => setMenuOpen(true)}><Icon name="menu" size={20} /></button>
             <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>Overview</strong></div>
           </div>
-          <div className="topbar-right"><span className="date-label"><Icon name="calendar" size={14} />{today}</span><span className="setup-pill"><i /> Setup mode</span><button className="icon-button notification-button" aria-label="Notifications are not connected"><span className="bell">♧</span></button></div>
+          <div className="topbar-right"><span className="date-label"><Icon name="calendar" size={14} />{getDateLabel()}</span><span className="setup-pill"><i /> Setup mode</span><button className="icon-button notification-button" aria-label="Notifications are not connected"><span className="bell">♧</span></button></div>
         </header>
 
         <div className="page-content">
@@ -180,7 +178,7 @@ export default function Home() {
         </div>
       </section>
 
-      {dialog && <div className="dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialog(null); }}><section className="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" aria-describedby="dialog-copy"><button className="dialog-x icon-button" aria-label="Close dialog" onClick={() => setDialog(null)}><Icon name="close" /></button><span className="dialog-symbol"><Icon name="shield" size={21} /></span><small>{dialogText[dialog].eyebrow}</small><h2 id="dialog-title">{dialogText[dialog].title}</h2><p id="dialog-copy">{dialogText[dialog].copy}</p><div className="dialog-note"><Icon name="lock" size={15} />{dialogText[dialog].note}</div><button className="primary-button dialog-button" onClick={() => setDialog(null)}>Understood <Icon name="arrow" size={15} /></button></section></div>}
+      {dialog && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialog(null); }}><section className="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" aria-describedby="dialog-copy"><button className="dialog-x icon-button" aria-label="Close dialog" onClick={() => setDialog(null)}><Icon name="close" /></button><span className="dialog-symbol"><Icon name="shield" size={21} /></span><small>{dialogText[dialog].eyebrow}</small><h2 id="dialog-title">{dialogText[dialog].title}</h2><p id="dialog-copy">{dialogText[dialog].copy}</p><div className="dialog-note"><Icon name="lock" size={15} />{dialogText[dialog].note}</div><button className="primary-button dialog-button" onClick={() => setDialog(null)}>Understood <Icon name="arrow" size={15} /></button></section></div>}
     </main>
   );
 }
