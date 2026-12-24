@@ -206,12 +206,31 @@ def slugify(value: str) -> str:
     return slug[:100] or "project"
 
 
+
+
+class ProjectSourceRelation(StrEnum):
+    context = "context"
+    requirement = "requirement"
+    decision = "decision"
+    evidence = "evidence"
+    deliverable = "deliverable"
+
+
+class ProjectSourceCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_id: str = Field(min_length=1, max_length=100)
+    relation: ProjectSourceRelation = ProjectSourceRelation.context
+    note: str = Field(default="", max_length=1000)
+
+
 class ProjectPlanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     instruction: str = Field(default="", max_length=3000)
     max_tasks: int = Field(default=15, ge=5, le=30)
     include_existing_work: bool = True
+    include_linked_sources: bool = False
 
 
 class PlanTask(BaseModel):
