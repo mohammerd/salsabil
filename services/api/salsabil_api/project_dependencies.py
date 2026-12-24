@@ -7,6 +7,7 @@ from fastapi import Depends, HTTPException
 from salsabil_api.auth import AuthContext, get_auth_context
 from salsabil_api.config import get_settings
 from salsabil_api.project_engine import ProjectEngine
+from salsabil_api.project_planner import PlannerUnavailable, ProjectPlanner, TinkerProjectPlanner
 from salsabil_api.project_store import InMemoryProjectStore, SupabaseProjectStore
 
 
@@ -44,3 +45,27 @@ async def get_project_engine(
             detail="Project storage backend is not configured.",
         )
     return ProjectEngine(store)
+
+
+async def get_project_planner() -> ProjectPlanner:
+    settings = get_settings()
+    api_key = settings.tinker_api_key.get_secret_value().strip() if settings.tinker_api_key else ""
+    if not settings.tinker_planning_enabled:
+        raise HTTPException(
+            status_code=503,
+            detail="Tinker project planning is disabled. Enable it explicitly after configuring Tinker.",
+        )
+    if not api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="TINKER_API_KEY is not configured for this service.",
+        )
+    try:
+        return TinkerProjectPlanner(
+            api_key=api_key,
+            model_id=settings.tinker_model_id,
+            checkpoint_path=settings.tinker_checkpoint_path,
+            effort=settings.tinker_reasoning_effort,
+        )
+    except (ValueError, PlannerUnavailable) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
