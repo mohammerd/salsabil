@@ -8,6 +8,7 @@ from salsabil_api.auth import AuthContext, get_auth_context
 from salsabil_api.config import get_settings
 from salsabil_api.context_engine import ContextEngine
 from salsabil_api.context_store import InMemoryContextStore, SupabaseContextStore
+from salsabil_api.extractor import ContextExtractor, OpenAICompatibleExtractor
 
 
 @lru_cache
@@ -33,7 +34,9 @@ async def get_context_engine(
                 detail="Supabase context storage is not configured.",
             )
         store = SupabaseContextStore(
-            settings.supabase_url, settings.supabase_anon_key, auth.access_token
+            settings.supabase_url,
+            settings.supabase_anon_key.get_secret_value(),
+            auth.access_token,
         )
     else:
         raise HTTPException(
@@ -41,3 +44,27 @@ async def get_context_engine(
             detail="Context storage backend is not configured.",
         )
     return ContextEngine(store)
+
+
+async def get_context_extractor() -> ContextExtractor:
+    settings = get_settings()
+    if not settings.extraction_enabled:
+        raise HTTPException(
+            status_code=503,
+            detail="Model extraction is disabled. Configure it explicitly before use.",
+        )
+    if not settings.extractor_model:
+        raise HTTPException(
+            status_code=503,
+            detail="No extraction model is configured.",
+        )
+    return OpenAICompatibleExtractor(
+        base_url=settings.extractor_base_url,
+        model=settings.extractor_model,
+        api_key=(
+            settings.extractor_api_key.get_secret_value()
+            if settings.extractor_api_key
+            else None
+        ),
+        timeout_seconds=settings.extractor_timeout_seconds,
+    )
