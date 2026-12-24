@@ -1,31 +1,41 @@
-# Large-model selection for Salsabil
+# Model selection for Salsabil
 
-## Recommendation
+## Selected post-training model
 
-Run a controlled bake-off between:
+**Primary choice: Thinking Machines Lab Inkling 2 Small**
 
-1. **Primary fine-tuning checkpoint: [Gemma 4 31B IT](https://huggingface.co/google/gemma-4-31B-it)** — dense 30.7B model, Apache-2.0, 256K context and an official QLoRA recipe. Google's tuning guidance estimates roughly 18–22 GB of VRAM for its 31B QLoRA setup at 2K sequence length, making a 24 GB accelerator a plausible starting point for the documented configuration. We still need a Salsabil-specific dry run.
-2. **Comparison candidate: [Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B)** — dense 27B model, Apache-2.0, native 262K context extendable to 1M, vision/video input, and model-card support for Transformers, vLLM and SGLang. Benchmark it first; do not assume the Gemma-specific training recipe applies to it.
+```text
+thinkingmachines/Inkling-2-Small
+```
 
-Also compare **Gemma 4 26B A4B** as an inference-cost candidate. It has 26B total parameters but approximately 3.8B active parameters per token. Do not mistake that for a 4B model in memory: all experts must still be available. Fine-tuning its routed experts also needs a different recipe and careful router handling.
+Tinker lists it as a 594B total / 17B active Mixture-of-Experts model with image input. It is the Inkling 2 model selected for Salsabil's first large-model post-training experiment. This is not a dense 594B model and LoRA does not update all base-model parameters.
 
-## Why not choose by parameter count?
+## Tinker configuration
 
-Salsabil's work is structured extraction, temporal updates, evidence grounding, prioritisation and permission-aware tool proposals. We care about held-out task accuracy, evidence attribution, date/time correctness, schema validity, abstention, latency and cost. A larger model that scores worse on these tasks is not the better Salsabil model.
+- 64K training configuration; sample context up to 1M tokens.
+- Published training rate: USD 1.50 per million training tokens.
+- Published sampling rate: USD 1.00 per million sampled tokens.
+- LoRA rank 32.
+- Inkling `tml_v0` renderer and Inkling-specific tokenizer.
+- Reasoning effort 0.9 for the first SFT experiment; same effort in training and evaluation.
+- Model-specific learning rate from Tinker's `get_lr(MODEL_ID)`.
 
-## Initial experiment
+Tinker prices are per million tokens and can change. Verify the live model catalogue immediately before every paid run.
 
-- Benchmark both 27B/31B candidates with the same SalsabilBench examples, prompts, tool schemas and inference settings.
-- Start Gemma 4 31B IT with QLoRA SFT only after at least 1,000 reviewed training examples and 100+ reviewed hold-out examples are available.
-- Use 2K sequence length for the initial hardware test; increase context only with measured memory headroom. For this domain/tool-use task, Google's current guide suggests LoRA rank 32 with alpha 32 or 64.
-- Keep a frozen test split and compare each adapter to its own unmodified base model.
-- Add DPO only after collecting consistent, reviewed chosen/rejected examples.
-- Do not train from private Gmail or calendar data by default.
+## Why this choice
 
-## Hardware notes
+Salsabil needs long-horizon project reasoning, structured work decomposition, context synthesis and tool proposals. Inkling 2 Small is an appropriate primary experiment, but model size is not proof that it is best for our domain. We will compare its base checkpoint and fine-tuned adapter on the same frozen SalsabilBench scenarios.
 
-The official Gemma 4 QLoRA guide estimates about 18–22 GB VRAM for a 31B model with 4-bit NF4, 16-bit compute and a 2K context configuration. That is a lower-bound planning reference, not a guarantee across GPU models, drivers, versions, batch sizes or kernels. We should target a 24 GB accelerator for the first controlled test and prefer 48 GB or more for experimentation headroom. Full-weight 31B fine-tuning is a different class of workload and is not the current plan.
+## Training sequence
 
-## Training is not pretraining
+1. Establish a base-model benchmark on reviewed SalsabilOpsBench examples.
+2. Run a small, one-epoch SFT pilot on a group-disjoint reviewed subset.
+3. Compare the adapter with the base model on validation and frozen test data.
+4. Inspect task-level failures, evidence grounding, action-approval behavior, latency and token charges.
+5. Scale only where improvements are measurable.
 
-We are adapting a released, licensed instruction-tuned checkpoint with a small LoRA adapter. We are not training a 30B foundation model from random initialisation. The adapter remains separate until benchmark gains, regression tests, licensing and deployment memory are verified.
+The first paid pilot uses an estimated-cost ceiling of USD 50. This is an application-side planning guard, not a hard billing cap set by Tinker. No credits are spent by the dry-run path.
+
+## Alternatives
+
+Keep Inkling 2 Mini and other supported Tinker models as cost/quality comparisons. Do not change the production model or start another training job just because a new checkpoint is listed.
