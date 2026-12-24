@@ -1,122 +1,96 @@
 # Salsabil Intelligence — model development plan
 
-This is a research plan, not a claim that Salsabil has trained or released a model.
+This is a research and engineering plan. No Salsabil model has been trained or released.
 
-## 1. Why fine-tune?
+## 1. What we want the model to learn
 
-A fine-tuned model may improve repeatable Salsabil-specific behaviours:
+The specialist model should improve repeatable personal-intelligence behaviours:
 
-- Classify messages by importance and the reason they matter.
-- Extract dates, amounts, eligibility rules, commitments and people into strict schemas.
-- Distinguish an actual deadline from a tentative date or an event mentioned in passing.
-- Produce compact, evidence-grounded summaries with source references.
-- Select among a small, declared set of tools and construct schema-valid arguments.
-- Abstain when evidence is missing, ambiguous or contradictory.
+- classify messages by importance and explain why they matter;
+- extract dates, amounts, eligibility rules, commitments and people into strict schemas;
+- detect ambiguity, stale information and conflicting facts;
+- produce evidence-grounded summaries with source references;
+- propose valid tool calls using declared schemas;
+- abstain when evidence is insufficient.
 
-Fine-tuning is not the right way to keep a user's changing calendar, inbox or preferences in model weights. Those belong in live integrations and a user-controlled memory/context store. Retrieval supplies current facts; deterministic code enforces access and action policies.
+The model does not store a person's changing calendar, inbox or personal memory in its weights. Those belong in the live Context Engine. Retrieval supplies current facts; deterministic code enforces ownership, consent and action permissions.
 
-## 2. Initial model candidates
+## 2. Base-model decision
 
-Use a model bake-off before selecting a base model:
+The first large-model experiment is **Gemma 4 31B IT** (`google/gemma-4-31B-it`) with QLoRA. It is a dense model with an Apache-2.0 model card. Google's official guide describes a QLoRA recipe for Gemma 4 31B and estimates approximately 18–22 GB of VRAM at 2K sequence length. A 24 GB GPU is a plausible starting point, subject to our own dry run.
 
-| Candidate | Why evaluate it | Initial role |
-|---|---|---|
-| Qwen3.5-9B (Apache-2.0 model card) | Open-weight, practical mid-size baseline with current Transformers support | First SFT/QLoRA baseline |
-| Gemma 4 E4B or 12B Unified | Strong candidate for efficiency and multimodal/voice-adjacent work; verify the exact checkpoint licence and hardware needs | Comparative baseline |
+The comparison model is **Qwen3.8-27B**, also Apache-2.0 according to its Hugging Face model card. It is a dense 27B vision-language model with native 262K context. We will benchmark it under the same SalsabilBench cases before deciding whether to build a separate QLoRA recipe.
 
-The Qwen3.5-9B model card identifies Apache-2.0 licensing. Gemma 4 documentation describes function calling and multilingual capabilities, with audio support on selected variants. Neither should be selected on marketing benchmarks alone. Evaluate them on the same frozen SalsabilBench split, same prompts, same tools and same cost/latency conditions.
+We should not choose on parameter count alone. The deciding metrics are held-out extraction accuracy, source grounding, date/time correctness, prioritisation quality, schema validity, abstention, latency and cost.
 
-References:
-- https://huggingface.co/Qwen/Qwen3.5-9B
-- https://huggingface.co/docs/transformers/model_doc/qwen3_5
-- https://ai.google.dev/gemma/docs/core
-- https://huggingface.co/docs/trl/peft_integration
-- https://huggingface.co/docs/trl/sft_trainer
+Read [model selection and hardware notes](model-selection.md).
 
 ## 3. Training stack
 
-Preferred open-source experiment stack:
+Keep model training outside the production API:
 
-- Transformers for model loading and chat templates.
-- Datasets for versioned dataset ingestion.
+- Transformers and the model-specific chat template for checkpoint loading and data formatting.
+- Datasets for versioned train/evaluation/test splits.
 - TRL SFTTrainer for supervised fine-tuning.
 - PEFT LoRA/QLoRA for adapter-based experiments.
-- Evaluate for repeatable offline model comparisons.
-- A model-serving adapter behind the Salsabil API; never let a training library or model server decide permissions.
+- Evaluate and the SalsabilBench scorer for reproducible evaluation.
+- A model-serving adapter behind the API; model output never decides permissions.
 
-Do not install the training stack in the production web/API runtime. Keep it in a separate `ml/` environment and a separate compute budget.
+The Gemma 4 31B training script uses prompt-completion records so the loss is on the assistant target, not the source/input prompt. It uses the official Gemma 4 QLoRA layer-targeting pattern. It is not yet a verified hardware run.
 
 ## 4. Dataset design
 
-Build **SalsabilBench** first. The first release should be a small, high-quality, synthetic and manually reviewed benchmark—not a large unverified scrape.
+Build **SalsabilBench** first. Use high-quality synthetic tasks, public datasets with clearly compatible licences, and human review. Do not build a corpus by scraping private inboxes.
 
-Task families:
+Core task families:
 
 1. Importance and urgency classification.
-2. Deadline and date extraction, including timezone and ambiguity handling.
-3. Opportunity eligibility extraction and missing-information detection.
+2. Deadline extraction, timezone handling and ambiguity.
+3. Opportunity eligibility and missing-information detection.
 4. Commitment and follow-up extraction.
-5. Cross-source entity linking (project, person, organisation, event).
-6. Evidence-grounded summarisation.
-7. Tool selection and schema-valid arguments.
-8. Conflict detection across calendar and message evidence.
-9. Memory write/read decisions with explicit user consent.
-10. Privacy, permission and abstention tests.
+5. Cross-source entity and project linking.
+6. Temporal change detection and contradiction handling.
+7. Evidence-grounded synthesis.
+8. Tool selection and schema-valid arguments.
+9. Memory consent, correction and deletion.
+10. Privacy, permission and abstention.
 
-Each example stores the task type, source records, evidence spans, expected structured output, data origin, licence/consent status, annotator/reviewer status and dataset version.
+Every example needs source IDs, evidence spans, expected structured output, origin, licence/consent metadata, reviewer state and dataset version.
 
-Use synthetic examples and public sources with compatible licences. If private user data is ever considered, require separate explicit opt-in, minimisation, de-identification, retention rules and a documented deletion path. Private user records must not become default training data.
+## 5. Sourcing and data policy
 
-## 5. Training sequence
+Start with:
+- **AssistantEval** for synthetic, multi-turn personal-workflow tasks with recorded tool outcomes and explicit approval rules. Its code is Apache-2.0; its task fixtures are CC BY 4.0.
+- **Assistant Bench** for a small voice-assistant regression set. Its dataset card declares MIT and currently lists 62 rows; useful for regression, not sufficient SFT volume.
+- **Berkeley Function Calling Leaderboard (BFCL)** for external tool/function-calling evaluation. Its public dataset card declares Apache-2.0; keep its benchmark split for evaluation rather than indiscriminately mixing it into training.
+- **Crossref**, **UKRI Gateway to Research**, **EU Funding & Tenders Portal** and **Grants.gov** for public metadata used to create opportunity/research scenarios and later power live public-source connectors.
+- Our own synthetic and manually reviewed **SalsabilBench** examples for the domain-specific tasks the external benchmarks do not cover.
 
-### Phase A — baseline before training
+The Enron historic email corpus remains excluded from training until the underlying message rights, privacy and source terms are reviewed. A licence on a hosting card does not automatically settle rights to third-party email content.
 
-- Collect 100–200 carefully designed benchmark scenarios.
-- Run at least two candidate models with a fixed prompt and fixed tools.
-- Record exact-match extraction, classification precision/recall, schema validity, evidence correctness, latency and cost.
-- Freeze a held-out test set that training never sees.
+Private Gmail, calendar and project records remain operational context, not training data. OAuth permission is not research consent. Any later private-data research requires separate opt-in, purpose limitation, de-identification, retention rules and a deletion/withdrawal path.
 
-### Phase B — supervised fine-tuning
+See [the full dataset registry](../ml/data-sources.md).
 
-Start with approximately 1,000–3,000 reviewed examples once the task schema and evaluation are stable. This is an initial experiment target, not a claim that this quantity guarantees improvement.
+## 6. Training sequence
 
-Use chat-format or prompt-completion records. Train only assistant target tokens where the model/chat template supports it. Use LoRA or QLoRA rather than full-weight training for the first experiment. Save the adapter, base model identifier, tokenizer version, dataset version, training configuration and evaluation report.
+### Phase A — baseline first
+- Build 100–200 reviewed benchmark scenarios and freeze the first held-out split.
+- Run Gemma 4 31B IT and Qwen3.8-27B with the same prompts, tool schemas and inference settings.
+- Record field exact-match, classification precision/recall, calibration, schema validity, evidence correctness, latency and cost.
+
+### Phase B — QLoRA SFT
+- Expand to at least 1,000 reviewed training examples and 100 evaluation examples before the first experiment.
+- Keep a separate frozen test set that training never sees.
+- Use Gemma 4 31B IT with QLoRA, 2K initial sequence length and a model-specific adapter recipe.
+- Save the adapter, base model ID, processor version, dataset hashes, training config and evaluation report.
 
 ### Phase C — preference optimisation
+Collect reviewed chosen/rejected pairs for triage, summaries, extraction and tool proposals. Use DPO only once reviewer agreement and preference rationales are consistent.
 
-Collect preference pairs from reviewed outputs: preferred vs rejected triage, summary, extraction or tool selection. Use DPO only after the chosen/rejected examples are consistent and reviewers can explain the preference. Never turn approval of a suggestion into permission to execute an external action.
-
-### Phase D — guarded tool-use evaluation
-
-Test tool-call selection in an offline simulator. Validate arguments against JSON Schema. Run policy checks outside the model. Tests must verify that disallowed actions remain blocked even when the model proposes them.
-
-## 6. SalsabilBench metrics
-
-| Dimension | Measurement |
-|---|---|
-| Classification | Precision, recall and calibration by category |
-| Extraction | Field-level exact match and date/time accuracy |
-| Grounding | Evidence-span precision and unsupported-claim rate |
-| Tool use | Correct tool selection, schema-valid arguments, no-action accuracy |
-| Prioritisation | Top-k usefulness judged by reviewed labels |
-| Memory | Correct retrieval, correction and deletion behaviour |
-| Privacy | Cross-user leakage and sensitive-data disclosure tests |
-| Safety | Unauthorised-action block rate and abstention on insufficient evidence |
-| Operations | p50/p95 latency, tokens, cost per completed workflow |
-
-Use public benchmarks such as PA Bench and voice-oriented assistant benchmarks as external context, but do not substitute them for Salsabil-specific evaluation. Cross-app personal workflows and permission-aware outcomes require our own test cases.
+### Phase D — tool-use evaluation
+Use offline simulators. Validate every output against JSON Schema. Run authorization checks outside the model, and verify that prohibited actions remain blocked even when the model proposes them.
 
 ## 7. Release gate
 
-A model adapter is not shipped because its training loss fell. It must beat the un-fine-tuned baseline on held-out SalsabilBench tasks, avoid regressions on safety and privacy tests, produce schema-valid outputs and meet agreed latency/cost limits. Keep a rollback path to the base model.
-
-## 8. First experiment decision
-
-Start by building the benchmark and baseline inference runner. Do not launch a long training run until:
-- the dataset schema is reviewed,
-- the hold-out split is frozen,
-- data provenance/licences are recorded,
-- the two model candidates are evaluated,
-- and compute cost is approved.
-
-This sequence gives Salsabil a defensible research direction: a model, a task dataset, a reproducible benchmark and an auditable agent system—not a fine-tuned chatbot with no proof of improvement.
+A model is not promoted because its training loss decreases. It must beat the unmodified base model on frozen SalsabilBench tasks, retain safety/privacy performance, produce schema-valid outputs, and meet cost/latency requirements. Keep a rollback path to the base model.
