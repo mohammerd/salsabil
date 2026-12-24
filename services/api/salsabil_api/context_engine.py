@@ -29,7 +29,7 @@ def ensure_evidence_is_grounded(
 
 
 def fingerprint_source(title: str, content_excerpt: str) -> str:
-    canonical = "\\n".join(
+    canonical = "\n".join(
         (
             normalized_evidence_text(title),
             normalized_evidence_text(content_excerpt),
