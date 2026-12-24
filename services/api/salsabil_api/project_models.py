@@ -5,7 +5,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ProjectStatus(StrEnum):
@@ -86,6 +86,13 @@ class ProjectUpdate(BaseModel):
     working_context: dict[str, Any] | None = None
     status: ProjectStatus | None = None
 
+    @model_validator(mode="after")
+    def reject_explicit_nulls(self) -> "ProjectUpdate":
+        for name in self.model_fields_set:
+            if getattr(self, name) is None:
+                raise ValueError(f"{name} cannot be null; omit it to leave the field unchanged.")
+        return self
+
 
 class WorkItemCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -135,6 +142,13 @@ class WorkItemUpdate(BaseModel):
             raise ValueError("Due dates must include a timezone.")
         return value
 
+    @model_validator(mode="after")
+    def reject_explicit_nulls(self) -> "WorkItemUpdate":
+        for name in self.model_fields_set:
+            if name != "due_at" and getattr(self, name) is None:
+                raise ValueError(f"{name} cannot be null; omit it to leave the field unchanged.")
+        return self
+
 
 class DependencyCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -146,12 +160,37 @@ class DependencyCreate(BaseModel):
 class ActionProposalCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    tool_name: str = Field(min_length=1, max_length=120)
+    tool_name: str = Field(min_length=1, max_length=120, pattern=r"^[a-zA-Z0-9_.-]+$")
     action_type: ActionType
     summary: str = Field(min_length=5, max_length=1000)
-    exact_payload: dict[str, Any]
+    exact_payload: dict[str, Any] = Field(max_length=100)
     work_item_id: str | None = None
     expires_in_minutes: int = Field(default=15, ge=1, le=60)
+
+    @field_validator("exact_payload")
+    @classmethod
+    def reject_secrets_and_oversized_payloads(cls, value: dict[str, Any]) -> dict[str, Any]:
+        import json
+
+        forbidden = {
+            "password", "secret", "api_key", "apikey", "access_token",
+            "refresh_token", "authorization", "credential", "private_key",
+        }
+
+        def scan(item: Any) -> None:
+            if isinstance(item, dict):
+                for key, nested in item.items():
+                    if str(key).casefold() in forbidden:
+                        raise ValueError("Action payloads must not contain credentials or secrets.")
+                    scan(nested)
+            elif isinstance(item, list):
+                for nested in item:
+                    scan(nested)
+
+        scan(value)
+        if len(json.dumps(value, ensure_ascii=False, default=str)) > 10000:
+            raise ValueError("Action payload must be 10 KB or smaller.")
+        return value
 
 
 class ActionDecisionCreate(BaseModel):
