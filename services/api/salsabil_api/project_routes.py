@@ -12,6 +12,7 @@ from salsabil_api.project_models import (
     DependencyCreate,
     PlanAcceptanceRequest,
     ProjectCreate,
+    ProjectSourceCreate,
     ProjectPlanRequest,
     ProjectUpdate,
     WorkItemCreate,
@@ -64,6 +65,34 @@ async def update_project(
     if result is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     return result
+
+
+@router.post("/v1/projects/{project_id}/sources", status_code=status.HTTP_201_CREATED)
+async def link_project_source(
+    project_id: str,
+    request: ProjectSourceCreate,
+    auth: AuthContext = Depends(get_auth_context),
+    engine: ProjectEngine = Depends(get_project_engine),
+):
+    try:
+        return await engine.link_project_source(auth.user_id, project_id, request)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=422, detail="The source could not be linked to this project.") from exc
+
+
+@router.get("/v1/projects/{project_id}/sources")
+async def list_project_sources(
+    project_id: str,
+    auth: AuthContext = Depends(get_auth_context),
+    engine: ProjectEngine = Depends(get_project_engine),
+):
+    try:
+        sources = await engine.list_project_sources(auth.user_id, project_id)
+        return {"sources": sources}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.post("/v1/projects/{project_id}/plan", status_code=status.HTTP_201_CREATED)
