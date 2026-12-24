@@ -7,6 +7,7 @@ from typing import Any
 
 from salsabil_api.project_models import (
     ProjectCreate,
+    PlanAcceptanceRequest,
     ProjectPlan,
     ProjectPlanRequest,
     ProjectUpdate,
@@ -359,3 +360,132 @@ class ProjectEngine:
         if project is None:
             raise LookupError("Project not found.")
         return await self.store.list_agent_runs(user_id, project_id, limit)
+
+
+    async def accept_project_plan(
+        self,
+        user_id: str,
+        project_id: str,
+        run_id: str,
+        request: PlanAcceptanceRequest,
+    ) -> dict[str, Any]:
+        project = await self.store.get_project(user_id, project_id)
+        if project is None:
+            raise LookupError("Project not found.")
+
+        run = await self.store.get_agent_run(user_id, run_id)
+        if run is None or run.get("project_id") != project_id:
+            raise LookupError("Planning run not found for this project.")
+        if run.get("run_type") != "planning" or run.get("status") != "completed":
+            raise ValueError("Only completed planning runs can be accepted.")
+        try:
+            plan = ProjectPlan.model_validate(run.get("output") or {})
+        except Exception as exc:
+            raise ValueError("The stored planning run does not contain a valid plan.") from exc
+
+        tasks_by_key = {task.key: task for task in plan.tasks}
+        requested = set(request.task_keys)
+        unknown = requested - set(tasks_by_key)
+        if unknown:
+            raise ValueError(f"Unknown task keys: {', '.join(sorted(unknown))}.")
+
+        previous_items = await self.store.list_planned_work_items(user_id, run_id)
+        existing_by_key = {
+            row["source_plan_task_key"]: row
+            for row in previous_items
+            if row.get("source_plan_task_key")
+        }
+        selected_or_existing = requested | set(existing_by_key)
+        for key in requested:
+            missing_dependencies = set(tasks_by_key[key].depends_on) - selected_or_existing
+            if missing_dependencies:
+                raise ValueError(
+                    f"{key} depends on tasks not yet accepted: "
+                    f"{', '.join(sorted(missing_dependencies))}."
+                )
+
+        now = datetime.now(UTC).isoformat()
+        newly_created: list[dict[str, Any]] = []
+        all_by_key = dict(existing_by_key)
+
+        for key in request.task_keys:
+            task = tasks_by_key[key]
+            if key in existing_by_key:
+                continue
+            item = await self.store.create_planned_work_item(
+                user_id,
+                {
+                    "project_id": project_id,
+                    "source_agent_run_id": run_id,
+                    "source_plan_task_key": key,
+                    "parent_id": None,
+                    "item_type": task.item_type.value,
+                    "title": task.title,
+                    "description": task.description,
+                    "status": "proposed",
+                    "priority": task.priority,
+                    "due_at": None,
+                    "owner_type": task.owner_type.value,
+                    "acceptance_criteria": task.acceptance_criteria,
+                    "completion_evidence": [],
+                    "created_by": "agent",
+                    "created_at": now,
+                    "updated_at": now,
+                    "completed_at": None,
+                },
+            )
+            all_by_key[key] = item
+            newly_created.append(item)
+
+        dependency_count = 0
+        for key in request.task_keys:
+            task = tasks_by_key[key]
+            item = all_by_key[key]
+            for dependency_key in task.depends_on:
+                dependency = all_by_key.get(dependency_key)
+                if dependency is None:
+                    raise ValueError(
+                        f"{key} depends on {dependency_key}; accept that prerequisite first."
+                    )
+                await self.store.add_dependency(
+                    user_id,
+                    item["id"],
+                    {
+                        "depends_on_item_id": dependency["id"],
+                        "dependency_type": "blocks",
+                    },
+                )
+                dependency_count += 1
+
+        for item in newly_created:
+            await self.store.add_work_item_event(
+                user_id,
+                {
+                    "work_item_id": item["id"],
+                    "event_type": "plan_task_accepted",
+                    "from_status": None,
+                    "to_status": "proposed",
+                    "summary": "A user accepted this task from a Salsabil planning run.",
+                    "actor_type": "user",
+                    "metadata": {
+                        "agent_run_id": run_id,
+                        "plan_task_key": item["source_plan_task_key"],
+                    },
+                    "created_at": now,
+                },
+            )
+
+        accepted = await self.store.list_planned_work_items(user_id, run_id)
+        return {
+            "project_id": project_id,
+            "agent_run_id": run_id,
+            "accepted_task_keys": sorted(
+                row["source_plan_task_key"] for row in accepted
+            ),
+            "newly_created_count": len(newly_created),
+            "work_items": accepted,
+            "dependencies_processed": dependency_count,
+            "status": "proposed",
+            "external_actions_executed": False,
+            "note": "Accepted plan tasks are proposed work items only. No external action was executed.",
+        }
