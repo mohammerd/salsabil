@@ -41,7 +41,7 @@ async def get_auth_context(
             response = await client.get(
                 f"{settings.supabase_url.rstrip('/')}/auth/v1/user",
                 headers={
-                    "apikey": settings.supabase_anon_key,
+                    "apikey": settings.supabase_anon_key.get_secret_value(),
                     "Authorization": f"Bearer {credentials.credentials}",
                 },
             )
