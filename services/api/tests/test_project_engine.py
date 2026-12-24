@@ -254,16 +254,22 @@ def test_project_update_and_work_item_update_reject_null_status(project_client) 
 
 class FakeProjectPlanner:
     model_id = "test-inkling-planner"
+    max_tokens = 8192
+
+    def __init__(self) -> None:
+        self.last_linked_sources = []
 
     async def plan(
         self,
         *,
         project,
         existing_work,
+        linked_sources,
         instruction,
         max_tasks,
         max_tokens,
     ) -> ProjectPlan:
+        self.last_linked_sources = linked_sources
         return ProjectPlan(
             summary=f"Draft a staged plan for {project['name']}.",
             milestones=["Confirm scope", "Implement and verify", "Review release evidence"],
@@ -299,18 +305,37 @@ def test_project_planning_saves_draft_agent_run_without_creating_work_items(
 ) -> None:
     client, store, _ = project_client
 
+    planner = FakeProjectPlanner()
+
     async def fake_planner() -> FakeProjectPlanner:
-        return FakeProjectPlanner()
+        return planner
 
     app.dependency_overrides[get_project_planner] = fake_planner
     try:
         project = client.post("/v1/projects", json=project_payload()).json()
+        linked = client.post(
+            f"/v1/projects/{project['id']}/sources",
+            json={
+                "source_id": "synthetic-context-source-1",
+                "relation": "requirement",
+                "note": "Owner-designated project requirement.",
+            },
+        )
+        assert linked.status_code == 201
+        store.project_sources[(USER_A, project["id"], "synthetic-context-source-1")]["source"] = {
+            "title": "Owner-approved project brief",
+            "provider": "manual",
+            "occurred_at": "2026-12-24T20:00:00+01:00",
+            "content_excerpt": "The first release must support low-bandwidth access.",
+        }
+
         response = client.post(
             f"/v1/projects/{project['id']}/plan",
             json={
                 "instruction": "Focus on a small first release and include acceptance criteria.",
                 "max_tasks": 10,
                 "include_existing_work": True,
+                "include_linked_sources": True,
             },
         )
         assert response.status_code == 201
@@ -321,6 +346,15 @@ def test_project_planning_saves_draft_agent_run_without_creating_work_items(
         assert body["plan"]["tasks"][1]["depends_on"] == ["T1"]
         assert body["run"]["status"] == "completed"
         assert body["run"]["model_id"] == "test-inkling-planner"
+        assert planner.last_linked_sources == [
+            {
+                "relation": "requirement",
+                "title": "Owner-approved project brief",
+                "provider": "manual",
+                "occurred_at": "2026-12-24T20:00:00+01:00",
+                "excerpt": "The first release must support low-bandwidth access.",
+            }
+        ]
         assert store.work_items == {}
 
         history = client.get(f"/v1/projects/{project['id']}/agent-runs")
