@@ -1,0 +1,230 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from salsabil_api.project_models import ProjectCreate, ProjectUpdate, WorkItemCreate, WorkItemUpdate, slugify
+from salsabil_api.project_store import ProjectStore
+
+
+class ProjectEngine:
+    """Project state, work graph and immutable action proposal orchestration."""
+
+    def __init__(self, store: ProjectStore) -> None:
+        self.store = store
+
+    async def create_project(self, user_id: str, request: ProjectCreate) -> dict[str, Any]:
+        payload = request.model_dump(mode="json")
+        payload["slug"] = slugify(request.name)
+        existing = await self.store.list_projects(user_id)
+        slugs = {row["slug"] for row in existing}
+        base = payload["slug"]
+        suffix = 2
+        while payload["slug"] in slugs:
+            tail = f"-{suffix}"
+            payload["slug"] = f"{base[:100-len(tail)]}{tail}"
+            suffix += 1
+        return await self.store.create_project(user_id, payload)
+
+    async def update_project(
+        self, user_id: str, project_id: str, request: ProjectUpdate
+    ) -> dict[str, Any] | None:
+        if await self.store.get_project(user_id, project_id) is None:
+            return None
+        payload = request.model_dump(mode="json", exclude_unset=True)
+        if "name" in payload and payload["name"]:
+            payload["slug"] = slugify(payload["name"])
+        if payload:
+            payload["updated_at"] = datetime.now(UTC).isoformat()
+        return await self.store.update_project(user_id, project_id, payload)
+
+    async def project_detail(self, user_id: str, project_id: str) -> dict[str, Any] | None:
+        project = await self.store.get_project(user_id, project_id)
+        if project is None:
+            return None
+        items = await self.store.list_work_items(user_id, project_id)
+        dependencies = await self.store.list_dependencies(user_id, project_id)
+        counts = {status: 0 for status in ("proposed", "planned", "in_progress", "blocked", "done", "cancelled")}
+        for item in items:
+            counts[item["status"]] = counts.get(item["status"], 0) + 1
+        return {
+            "project": project,
+            "work_items": items,
+            "dependencies": dependencies,
+            "work_summary": counts,
+        }
+
+    async def create_work_item(
+        self, user_id: str, project_id: str, request: WorkItemCreate
+    ) -> dict[str, Any]:
+        project = await self.store.get_project(user_id, project_id)
+        if project is None:
+            raise LookupError("Project not found.")
+        if request.parent_id:
+            parent = await self.store.update_work_item(user_id, request.parent_id, {})
+            if parent is None or parent.get("project_id") != project_id:
+                raise ValueError("Parent work item must belong to this project.")
+        now = datetime.now(UTC).isoformat()
+        payload = request.model_dump(mode="json")
+        payload.update({
+            "created_by": "user",
+            "created_at": now,
+            "updated_at": now,
+            "completed_at": now if request.status.value == "done" else None,
+        })
+        item = await self.store.create_work_item(user_id, project_id, payload)
+        await self.store.add_work_item_event(
+            user_id,
+            {
+                "work_item_id": item["id"],
+                "event_type": "created",
+                "from_status": None,
+                "to_status": request.status.value,
+                "summary": "Work item created.",
+                "actor_type": "user",
+                "metadata": {},
+                "created_at": now,
+            },
+        )
+        return item
+
+    async def update_work_item(
+        self, user_id: str, item_id: str, request: WorkItemUpdate
+    ) -> dict[str, Any] | None:
+        existing = await self.store.update_work_item(user_id, item_id, {})
+        if existing is None:
+            return None
+        payload = request.model_dump(mode="json", exclude_unset=True)
+        if not payload:
+            return existing
+        if payload.get("due_at") is None and "due_at" in payload:
+            payload["due_at"] = None
+        if "status" in payload:
+            previous = existing["status"]
+            next_status = payload["status"]
+            if previous == "done" and next_status != "done":
+                raise ValueError("Completed work items cannot be reopened through this endpoint.")
+            if previous == "cancelled" and next_status != "cancelled":
+                raise ValueError("Cancelled work items cannot be reopened through this endpoint.")
+            if next_status == "done":
+                payload["completed_at"] = datetime.now(UTC).isoformat()
+            elif previous == "done":
+                payload["completed_at"] = existing.get("completed_at")
+        payload["updated_at"] = datetime.now(UTC).isoformat()
+        updated = await self.store.update_work_item(user_id, item_id, payload)
+        if updated and "status" in payload and payload["status"] != existing["status"]:
+            await self.store.add_work_item_event(
+                user_id,
+                {
+                    "work_item_id": item_id,
+                    "event_type": "status_changed",
+                    "from_status": existing["status"],
+                    "to_status": payload["status"],
+                    "summary": f"Status changed from {existing['status']} to {payload['status']}.",
+                    "actor_type": "user",
+                    "metadata": {},
+                    "created_at": datetime.now(UTC).isoformat(),
+                },
+            )
+        return updated
+
+    async def add_dependency(
+        self, user_id: str, item_id: str, depends_on_item_id: str, dependency_type: str
+    ) -> dict[str, Any]:
+        item = await self.store.update_work_item(user_id, item_id, {})
+        dependency = await self.store.update_work_item(user_id, depends_on_item_id, {})
+        if item is None or dependency is None:
+            raise LookupError("Both work items must exist and belong to this owner.")
+        if item["project_id"] != dependency["project_id"]:
+            raise ValueError("Dependencies must connect work items in the same project.")
+        if item_id == depends_on_item_id:
+            raise ValueError("A work item cannot depend on itself.")
+
+        existing_dependencies = await self.store.list_dependencies(user_id, item["project_id"])
+        graph: dict[str, set[str]] = {}
+        for edge in existing_dependencies:
+            if edge["dependency_type"] == "blocks":
+                graph.setdefault(edge["work_item_id"], set()).add(edge["depends_on_item_id"])
+
+        # Adding A -> B is invalid if B already reaches A.
+        pending = [depends_on_item_id]
+        visited: set[str] = set()
+        while pending:
+            current = pending.pop()
+            if current == item_id:
+                raise ValueError("This dependency would create a cycle.")
+            if current in visited:
+                continue
+            visited.add(current)
+            pending.extend(graph.get(current, set()))
+
+        return await self.store.add_dependency(
+            user_id,
+            item_id,
+            {"depends_on_item_id": depends_on_item_id, "dependency_type": dependency_type},
+        )
+
+    async def propose_action(
+        self,
+        user_id: str,
+        project_id: str,
+        work_item_id: str | None,
+        tool_name: str,
+        action_type: str,
+        summary: str,
+        exact_payload: dict[str, Any],
+        expires_in_minutes: int,
+    ) -> dict[str, Any]:
+        project = await self.store.get_project(user_id, project_id)
+        if project is None:
+            raise LookupError("Project not found.")
+        if work_item_id:
+            work_item = await self.store.update_work_item(user_id, work_item_id, {})
+            if work_item is None or work_item["project_id"] != project_id:
+                raise ValueError("The work item must belong to the selected project.")
+        canonical = json.dumps(exact_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        payload_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        now = datetime.now(UTC)
+        return await self.store.create_action_proposal(
+            user_id,
+            {
+                "project_id": project_id,
+                "work_item_id": work_item_id,
+                "agent_run_id": None,
+                "tool_name": tool_name,
+                "action_type": action_type,
+                "summary": summary,
+                "exact_payload": exact_payload,
+                "payload_hash": payload_hash,
+                "status": "pending_approval",
+                "expires_at": (now + timedelta(minutes=expires_in_minutes)).isoformat(),
+                "created_at": now.isoformat(),
+            },
+        )
+
+    async def decide_action(
+        self, user_id: str, proposal_id: str, decision: str, payload_hash: str, rationale: str
+    ) -> dict[str, Any]:
+        proposal = await self.store.get_action_proposal(user_id, proposal_id)
+        if proposal is None:
+            raise LookupError("Action proposal not found.")
+        now = datetime.now(UTC)
+        if proposal["status"] != "pending_approval":
+            raise ValueError("Action proposal is not pending approval.")
+        expires = datetime.fromisoformat(proposal["expires_at"].replace("Z", "+00:00"))
+        if expires <= now:
+            raise ValueError("Action proposal has expired.")
+        if proposal["payload_hash"] != payload_hash:
+            raise ValueError("Approval hash does not match the exact proposed payload.")
+        return await self.store.record_action_decision(
+            user_id,
+            {
+                "proposal_id": proposal_id,
+                "decision": decision,
+                "payload_hash": payload_hash,
+                "rationale": rationale,
+                "decided_at": now.isoformat(),
+            },
+        )
