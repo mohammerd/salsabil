@@ -27,3 +27,22 @@ Each scenario includes one or more source records and a known expected outcome. 
 - No real inbox exports, contact lists, private calendar events or tokens.
 - Keep the held-out test set frozen and never use it for training.
 - Report failures by task type rather than only a single aggregate score.
+
+## Scoring saved predictions
+
+The model runner is intentionally separate from the benchmark definition. Save one JSONL row per example with the original ID and a JSON object in `output`:
+
+```json
+{"id":"syn-001","output":{"title":"...","due_at":"2027-02-15T17:00:00+01:00","timezone":"Africa/Lagos","evidence":["..."],"needs_clarification":false}}
+```
+
+Score a predictions file against a reviewed dataset:
+
+```bash
+python ml/scripts/score_outputs.py \
+  --dataset ml/evals/fixtures/seed_cases.jsonl \
+  --predictions /path/to/predictions.jsonl \
+  --report /path/to/report.json
+```
+
+The scorer reports field accuracy and exact-record match overall and by task. It is a basic deterministic scorecard; grounding quality, calibration, prioritisation usefulness and policy enforcement still require dedicated evaluators and reviewed human checks.
