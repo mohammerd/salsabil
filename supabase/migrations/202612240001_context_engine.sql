@@ -163,7 +163,7 @@ begin
   );
 
   if source_text is null or evidence_text = ''
-     or pg_catalog.position(evidence_text in source_text) = 0 then
+     or pg_catalog.strpos(source_text, evidence_text) = 0 then
     raise exception 'Evidence excerpt must appear in the user's source record.'
       using errcode = '23514';
   end if;
