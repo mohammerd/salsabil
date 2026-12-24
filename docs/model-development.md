@@ -82,7 +82,7 @@ See [the full dataset registry](../ml/data-sources.md).
 ### Phase B — QLoRA SFT
 - Expand to at least 1,000 reviewed training examples and 100 evaluation examples before the first experiment.
 - Keep a separate frozen test set that training never sees.
-- Use Gemma 4 31B IT with QLoRA, 2K initial sequence length and a model-specific adapter recipe.
+- Use Gemma 4 31B IT with QLoRA, 2K initial sequence length and a model-specific adapter recipe. Start with rank 32 and alpha 64 for multi-step context extraction/tool-use tasks, then compare against rank 16 on the held-out set.
 - Save the adapter, base model ID, processor version, dataset hashes, training config and evaluation report.
 
 ### Phase C — preference optimisation
