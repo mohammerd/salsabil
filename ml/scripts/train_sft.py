@@ -17,7 +17,7 @@ from dataset_utils import load_jsonl
 
 
 # Primary large-model experiment. Qwen3.8-27B remains a separate benchmark candidate.
-DEFAULT_MODEL = "google/gemma-4-31B"
+DEFAULT_MODEL = "google/gemma-4-31B-it"
 MIN_REVIEWED_TRAIN_EXAMPLES = 1000
 MIN_REVIEWED_EVAL_EXAMPLES = 100
 
