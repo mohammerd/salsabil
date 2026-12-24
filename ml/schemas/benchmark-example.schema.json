@@ -4,9 +4,19 @@
   "title": "Salsabil benchmark example",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "task_type", "messages", "expected", "provenance", "review"],
+  "required": [
+    "id",
+    "task_type",
+    "messages",
+    "expected",
+    "provenance",
+    "review"
+  ],
   "properties": {
-    "id": { "type": "string", "minLength": 1 },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
     "task_type": {
       "type": "string",
       "enum": [
@@ -28,33 +38,119 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["role", "content"],
+        "required": [
+          "role",
+          "content"
+        ],
         "properties": {
-          "role": { "type": "string", "enum": ["system", "user", "assistant", "tool"] },
-          "content": { "type": "string" }
+          "role": {
+            "type": "string",
+            "enum": [
+              "system",
+              "user",
+              "assistant",
+              "tool"
+            ]
+          },
+          "content": {
+            "type": "string"
+          }
         }
       }
     },
-    "tools": { "type": "array", "items": { "type": "object" } },
-    "expected": { "type": "object" },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "expected": {
+      "type": "object"
+    },
     "provenance": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["origin", "license_or_consent", "source_ids"],
+      "required": [
+        "origin",
+        "license_or_consent",
+        "source_ids"
+      ],
       "properties": {
-        "origin": { "type": "string", "enum": ["synthetic", "public_licensed", "explicitly_consented"] },
-        "license_or_consent": { "type": "string", "minLength": 1 },
-        "source_ids": { "type": "array", "items": { "type": "string" } }
+        "origin": {
+          "type": "string",
+          "enum": [
+            "synthetic",
+            "public_licensed",
+            "explicitly_consented"
+          ]
+        },
+        "license_or_consent": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "consent_record_ref": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "review": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["status", "reviewer_count"],
+      "required": [
+        "status",
+        "reviewer_count"
+      ],
       "properties": {
-        "status": { "type": "string", "enum": ["draft", "reviewed", "rejected"] },
-        "reviewer_count": { "type": "integer", "minimum": 0 }
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "reviewed",
+            "rejected"
+          ]
+        },
+        "reviewer_count": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "provenance": {
+            "properties": {
+              "origin": {
+                "const": "explicitly_consented"
+              }
+            },
+            "required": [
+              "origin"
+            ]
+          }
+        },
+        "required": [
+          "provenance"
+        ]
+      },
+      "then": {
+        "properties": {
+          "provenance": {
+            "required": [
+              "consent_record_ref"
+            ]
+          }
+        }
+      }
+    }
+  ]
 }
