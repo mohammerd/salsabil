@@ -20,6 +20,6 @@ Every record must include a stable ID, task type, data origin, source/licence or
 
 ## Training
 
-The planned first method is supervised fine-tuning with TRL SFTTrainer and PEFT LoRA/QLoRA. DPO is a later experiment that requires reviewed preference pairs. See [model development plan](../docs/model-development.md).
+The first large-model experiment is Gemma 4 31B IT with a guarded TRL SFTTrainer + PEFT QLoRA recipe. Qwen3.8-27B is the comparison candidate. DPO is a later experiment that requires reviewed preference pairs. See [model selection](../docs/model-selection.md), [model development](../docs/model-development.md), and [dataset sourcing](data-sources.md).
 
 No model is trained or released by this scaffold. Fine-tuning begins only after the benchmark and data review gates pass.
