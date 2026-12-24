@@ -4,12 +4,12 @@ The Context Engine is the persistent intelligence layer behind Salsabil. It is n
 
 ## Pipeline
 
-1. A source connector or manual import creates a bounded, normalized source record.
+1. A source connector or manual import creates a bounded, normalized source version. Its content hash makes an unchanged replay idempotent while an edited provider record creates a new version.
 2. The optional model extractor proposes entities, facts and relationships using a structured JSON schema.
 3. The API validates the model output against typed Pydantic models.
 4. Every evidence excerpt must appear in the supplied source title or content excerpt. The API checks this before writing; PostgreSQL triggers enforce the same rule at the database boundary.
 5. Entities are normalised per user. Facts and relationships are upserted idempotently with source references, timestamps and confidence.
-6. Facts begin as `candidate`; only the owner can accept or reject them.
+6. Facts begin as `candidate`; only the owner can accept or reject them. Each fact points to the exact immutable source version that supplied its evidence.
 7. A deterministic prioritiser computes attention signals from due date, impact and evidence confidence.
 8. Retrieval searches source records and facts with the current user's RLS boundary.
 
@@ -32,11 +32,11 @@ Model extraction is disabled by default. Configure these environment variables o
 - `EXTRACTOR_MODEL=google/gemma-4-31B-it`
 - `EXTRACTOR_API_KEY=` (only when the endpoint requires authentication)
 
-The adapter uses OpenAI-compatible `/chat/completions` with JSON-schema response format. vLLM is the first intended local serving target. The model gets only the bounded source record; it does not receive Supabase credentials or database access. A model response is never considered verified merely because it is valid JSON.
+The adapter uses OpenAI-compatible `/chat/completions` with JSON-schema response format. vLLM is the first intended local serving target. The model gets only the provider category, bounded title/excerpt and source timestamps; it does not receive provider record IDs, source URLs, Supabase credentials or database access. A model response is never considered verified merely because it is valid JSON.
 
 ## Data boundaries
 
-- The source record stores a bounded excerpt, not a full mailbox export.
+- Each source version stores a bounded excerpt, not a full mailbox export. A changed source body is stored as a new version, preserving the original evidence for historical facts.
 - OAuth tokens are never stored in context tables.
 - Facts begin as `candidate`; model output cannot set a fact as user-confirmed.
 - Re-ingestion is idempotent and must not overwrite user review decisions, entity descriptions or dismissed attention states.
