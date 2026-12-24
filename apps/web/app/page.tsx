@@ -91,7 +91,7 @@ export default function Home() {
       <aside className={"sidebar" + (menuOpen ? " sidebar-open" : "")} id="primary-navigation">
         <div className="sidebar-head">
           <a className="brand" href="#overview" onClick={() => setMenuOpen(false)} aria-label="Salsabil home">
-            <span className="brand-mark">s</span><span className="brand-name">salsabil<span>.</span><small>PERSONAL INTELLIGENCE</small></span>
+            <span className="brand-mark">s</span><span className="brand-name">salsabil<span>.</span><small>PERSONAL INTELLIGENCE PLATFORM</small></span>
           </a>
           <button className="icon-button mobile-close" aria-label="Close navigation" onClick={() => setMenuOpen(false)}><Icon name="close" /></button>
         </div>
@@ -122,15 +122,15 @@ export default function Home() {
 
         <div className="page-content">
           <div className="page-heading">
-            <div><div className="eyebrow"><i /> YOUR PERSONAL WORKSPACE</div><h1>Your day, <em>in focus.</em></h1><p>A quieter way to stay on top of the things that matter.</p></div>
+            <div><div className="eyebrow"><i /> YOUR PERSONAL INTELLIGENCE</div><h1>See the whole picture, <em>clearly.</em></h1><p>A connected view of what matters across your inbox, schedule, research and work.</p></div>
             <span className="timezone"><Icon name="clock" size={14} /> AFRICA / LAGOS</span>
           </div>
 
           <section className="hero-card">
             <div className="hero-copy">
-              <div className="hero-kicker"><Icon name="sparkles" size={14} /> YOUR PERSONAL AI CHIEF OF STAFF</div>
-              <h2>Clarity for everything<br /><span>you&apos;re carrying.</span></h2>
-              <p>Important emails, opportunities, research, deadlines and project updates — thoughtfully brought into one private space.</p>
+              <div className="hero-kicker"><Icon name="sparkles" size={14} /> PERSONAL INTELLIGENCE · UNDER YOUR CONTROL</div>
+              <h2>Know what matters.<br /><span>See what connects.</span></h2>
+              <p>Messages, commitments, opportunities and projects — connected into one evidence-linked picture, with your approval at every step.</p>
               <div className="hero-actions"><button className="primary-button" onClick={() => setDialog("setup")}>Set up your workspace <Icon name="arrow" size={15} /></button><button className="quiet-button" onClick={() => setDialog("setup")}>How it works</button></div>
             </div>
             <div className="hero-art" aria-hidden="true">
@@ -144,7 +144,7 @@ export default function Home() {
           </section>
 
           <section className="metrics" aria-label="Workspace status">
-            <article className="metric-card"><div className="metric-top"><span className="metric-icon green"><Icon name="link" /></span><span>CONNECTED SOURCES</span><b>···</b></div><div className="metric-value">0 <small>/ 3</small></div><div className="metric-foot"><span>Nothing connected yet</span><i className="progress"><b /></i></div></article>
+            <article className="metric-card"><div className="metric-top"><span className="metric-icon green"><Icon name="link" /></span><span>CONNECTED SOURCES</span><b>···</b></div><div className="metric-value">0 <small>/ 3</small></div><div className="metric-foot"><span>No sources connected yet</span><i className="progress"><b /></i></div></article>
             <article className="metric-card"><div className="metric-top"><span className="metric-icon sand"><Icon name="calendar" /></span><span>DAILY BRIEFINGS</span><small className="inactive">Inactive</small></div><div className="metric-value word">Not scheduled</div><div className="metric-foot">Suggested: 08:00 and 20:00 WAT</div></article>
             <article className="metric-card"><div className="metric-top"><span className="metric-icon blue"><Icon name="shield" /></span><span>ACTION PROTECTION</span><small className="enabled">Enabled</small></div><div className="metric-value word">Approval first</div><div className="metric-foot">External actions stay gated</div></article>
           </section>
