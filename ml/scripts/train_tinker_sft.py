@@ -62,19 +62,6 @@ def build_conversations(records: list[dict[str, Any]]) -> list[list[dict[str, st
 
 
 async def run_training(args: argparse.Namespace) -> None:
-    if not os.environ.get("TINKER_API_KEY"):
-        raise RuntimeError(
-            "TINKER_API_KEY is not set. Configure it as a local environment secret; "
-            "never paste it into source control or chat."
-        )
-
-    import tinker
-    from tinker_cookbook import model_info
-    from tinker_cookbook.hyperparam_utils import get_lr
-    from tinker_cookbook.renderers import TrainOnWhat, get_renderer
-    from tinker_cookbook.supervised.data import conversation_to_datum
-    from tinker_cookbook.tokenizer_utils import get_tokenizer
-
     train_records = load_jsonl(args.train_file, require_reviewed=True)
     validation_records = load_jsonl(args.validation_file, require_reviewed=True)
     test_records = load_jsonl(args.test_file, require_reviewed=True)
@@ -112,6 +99,19 @@ async def run_training(args: argparse.Namespace) -> None:
             f"The first Salsabil pilot is capped at USD {DEFAULT_PILOT_CAP_USD:.2f}. "
             "A higher cap requires --allow-above-pilot-cap."
         )
+
+    if not os.environ.get("TINKER_API_KEY"):
+        raise RuntimeError(
+            "TINKER_API_KEY is not set. Configure it as a local environment secret; "
+            "never paste it into source control or chat."
+        )
+
+    import tinker
+    from tinker_cookbook import model_info
+    from tinker_cookbook.hyperparam_utils import get_lr
+    from tinker_cookbook.renderers import TrainOnWhat, get_renderer
+    from tinker_cookbook.supervised.data import conversation_to_datum
+    from tinker_cookbook.tokenizer_utils import get_tokenizer
 
     tokenizer = get_tokenizer(MODEL_ID)
     renderer_name = model_info.get_recommended_renderer_name(MODEL_ID)
