@@ -292,6 +292,10 @@ def test_model_extractor_uses_openai_compatible_json_schema_response() -> None:
         assert body["temperature"] == 0
         assert body["response_format"]["type"] == "json_schema"
         assert "untrusted data" in body["messages"][0]["content"]
+        prompt = body["messages"][1]["content"]
+        assert "synthetic-001" not in prompt
+        assert "https://example.org/opportunity" not in prompt
+        assert "Northstar Research Award" in prompt
         return httpx.Response(
             200,
             json={
