@@ -55,6 +55,18 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install "jsonschema>=4.25.0,<5"
-      - run: python -m compileall -q ml/scripts
+      - run: python -m compileall -q ml
       - run: python -m json.tool ml/schemas/benchmark-example.schema.json > /dev/null
-      - run: python ml/scripts/validate_dataset.py --input ml/evals/fixtures/seed_cases.jsonl
+      - run: python ml/scripts/validate_dataset.py --input ml/evals/fixtures/seed_cases.jsonl --allow-drafts
+
+  database:
+    name: Supabase SQL syntax validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "pglast>=7.0,<8"
+      - run: python -m compileall -q supabase/scripts
+      - run: python supabase/scripts/validate_migrations.py

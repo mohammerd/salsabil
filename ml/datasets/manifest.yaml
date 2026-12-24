@@ -1,0 +1,88 @@
+schema_version: "1.0"
+dataset_name: "SalsabilBench"
+status: "bootstrap"
+training_ready: false
+description: >
+  Evidence-grounded personal-intelligence benchmark for source triage, deadlines,
+  opportunities, project updates, memory consent and approved tool use.
+splits:
+  train:
+    path: "train.jsonl"
+    minimum_reviewed_examples: 1000
+  validation:
+    path: "validation.jsonl"
+    minimum_reviewed_examples: 100
+  test:
+    path: "test.jsonl"
+    minimum_reviewed_examples: 100
+sources:
+  - id: "synthetic-seed"
+    uri: "../evals/fixtures/seed_cases.jsonl"
+    origin: "synthetic"
+    license: "CC-BY-4.0"
+    use: "schema and pipeline smoke tests only"
+    training_allowed: false
+  - id: "assistanteval"
+    uri: "https://github.com/ORO-AI/assistanteval"
+    origin: "public_licensed"
+    code_license: "Apache-2.0"
+    task_license: "CC-BY-4.0"
+    use: "personal-workflow evaluation and attributed adaptation"
+    training_allowed: "review-each-task-and-preserve-attribution"
+  - id: "assistant-bench"
+    uri: "https://huggingface.co/datasets/arcada-labs/assistant-bench"
+    origin: "public_licensed"
+    license: "MIT"
+    rows_reported_by_card: 62
+    use: "voice regression evaluation"
+    training_allowed: false
+  - id: "toolbench"
+    uri: "https://github.com/OpenBMB/ToolBench"
+    origin: "public_licensed"
+    license: "Apache-2.0"
+    restrictions: "research-and-education disclaimer; third-party RapidAPI source terms require review"
+    use: "offline tool-use research/evaluation only until commercial reuse review"
+    training_allowed: false
+  - id: "openalex"
+    uri: "https://docs.openalex.org/"
+    origin: "public_metadata"
+    use: "research discovery and entity linking"
+    training_allowed: "only-records-with-verified-reusable-licenses"
+  - id: "bfcl"
+    uri: "https://huggingface.co/datasets/gorilla-llm/Berkeley-Function-Calling-Leaderboard"
+    origin: "public_licensed"
+    license: "Apache-2.0"
+    use: "function-calling and tool-argument evaluation"
+    training_allowed: false
+  - id: "grants-gov-search2"
+    uri: "https://www.grants.gov/api/common/search2"
+    origin: "public_metadata"
+    use: "public opportunity connector and synthetic scenario generation"
+    training_allowed: "metadata-only-after-review"
+  - id: "eu-funding-tenders"
+    uri: "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/support/apis"
+    origin: "public_metadata"
+    use: "public calls and grants connector"
+    training_allowed: "metadata-only-after-review"
+  - id: "ukri-gateway-to-research"
+    uri: "https://gtr.ukri.org/find-research-and-innovation/getting-started-with-the-gtr-api"
+    origin: "public_metadata"
+    use: "research project and organisation context"
+    training_allowed: "metadata-only-after-review"
+  - id: "crossref"
+    uri: "https://www.crossref.org/documentation/retrieve-metadata/rest-api/"
+    origin: "public_metadata"
+    use: "research publication and funder metadata"
+    training_allowed: "metadata-only-after-review"
+  - id: "ptdf-research-grant-portal"
+    uri: "https://oilandgasresearch.ptdf.gov.ng/"
+    origin: "public_metadata"
+    use: "monitor public Nigerian research-grant call pages"
+    training_allowed: false
+  - id: "enron-email"
+    uri: "https://huggingface.co/datasets/LLM-PBE/enron-email"
+    origin: "public_licensed"
+    hosting_card_license: "Apache-2.0"
+    underlying_corpus_status: "rights-and-privacy-review-required"
+    use: "excluded pending review"
+    training_allowed: false
