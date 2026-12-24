@@ -2,13 +2,17 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from salsabil_api.config import get_settings
+from salsabil_api.context_routes import router as context_router
 
 settings = get_settings()
 
 app = FastAPI(
     title="Salsabil API",
-    description="Private API foundation. Account integrations and external actions are disabled.",
-    version="0.1.0",
+    description=(
+        "Salsabil Context Engine API. External source integrations and actions "
+        "remain disabled until separately configured."
+    ),
+    version="0.2.0",
     docs_url="/docs" if settings.salsabil_env != "production" else None,
     redoc_url=None,
 )
@@ -17,9 +21,11 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.frontend_origin],
     allow_credentials=False,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST", "PATCH"],
     allow_headers=["Content-Type", "Authorization"],
 )
+
+app.include_router(context_router)
 
 
 @app.get("/health", tags=["system"])
@@ -30,9 +36,9 @@ def health() -> dict[str, str]:
 
 @app.get("/v1/status", tags=["system"])
 def status() -> dict[str, object]:
-    """Report implemented capabilities without implying integrations are connected."""
+    """Report implemented capabilities without implying providers are connected."""
     return {
-        "stage": "foundation",
+        "stage": "context_engine_v1",
         "integrations": {
             "gmail": "disconnected",
             "google_calendar": "disconnected",
@@ -40,7 +46,12 @@ def status() -> dict[str, object]:
             "phone": "disabled",
         },
         "capabilities": {
-            "read_only_sources": False,
+            "context_ingestion_api": True,
+            "evidence_linked_facts": True,
+            "temporal_relationships": True,
+            "context_search": True,
+            "deterministic_prioritisation": True,
+            "read_only_provider_connections": False,
             "briefings": False,
             "outbound_calls": False,
             "external_actions": False,
