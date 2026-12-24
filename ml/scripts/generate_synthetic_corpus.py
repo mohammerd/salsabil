@@ -67,12 +67,14 @@ def make_record(task_type: str, index: int, prompt: str, expected: dict[str, Any
 
 
 def build_case(task_type: str, index: int) -> dict[str, Any]:
-    name, mission, success, constraint = PROJECTS[index % len(PROJECTS)]
-    due_day = 10 + (index % 18)
-    opportunity, eligibility, deadline, amount, evidence_needed = OPPORTUNITIES[index % len(OPPORTUNITIES)]
-    next_name = PROJECTS[(index + 1) % len(PROJECTS)][0]
-    budget = 5000 + (index % 8) * 1250
-    variant = index % 5
+    replicate = index // 20
+    project_index = (index + replicate * 3) % len(PROJECTS)
+    opportunity_index = (index + replicate * 2) % len(OPPORTUNITIES)
+    name, mission, success, constraint = PROJECTS[project_index]
+    opportunity, eligibility, deadline, amount, evidence_needed = OPPORTUNITIES[opportunity_index]
+    next_name = PROJECTS[(project_index + 1 + replicate) % len(PROJECTS)][0]
+    budget = 5000 + ((index + replicate * 3) % 8) * 1250
+    variant = (index + replicate) % 5
 
     if task_type == "project_intake":
         prompt = (
@@ -288,8 +290,8 @@ def build_case(task_type: str, index: int) -> dict[str, Any]:
             "success_target": success,
         }
     elif task_type == "temporal_update":
-        old_due = f"2027-0{2 + index % 3}-{10 + index % 10:02d}T17:00:00+01:00"
-        new_due = f"2027-0{3 + index % 3}-{12 + index % 8:02d}T16:00:00+01:00"
+        old_due = f"2027-0{2 + (index + replicate) % 3}-{10 + (index + replicate * 2) % 10:02d}T17:00:00+01:00"
+        new_due = f"2027-0{3 + (index + replicate) % 3}-{12 + (index + replicate * 3) % 8:02d}T16:00:00+01:00"
         prompt = (
             f"Update the project record for {name}. Existing source says the review is due {old_due}. "
             f"A later, timestamped source says the review has moved to {new_due}. "
