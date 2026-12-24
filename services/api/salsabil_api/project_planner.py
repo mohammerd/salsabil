@@ -70,16 +70,13 @@ class TinkerProjectPlanner:
             "goals": project.get("goals", []),
             "success_metrics": project.get("success_metrics", []),
             "constraints": project.get("constraints", []),
-            "working_context": project.get("working_context", {}),
             "status": project.get("status"),
         }
         safe_work = [
             {
                 "title": item.get("title"),
-                "description": item.get("description", ""),
                 "status": item.get("status"),
                 "priority": item.get("priority"),
-                "acceptance_criteria": item.get("acceptance_criteria", []),
             }
             for item in existing_work[:100]
         ]
@@ -116,6 +113,8 @@ class TinkerProjectPlanner:
             api_key=self.api_key,
             display_name=f"Salsabil project planning — {project.get('name', 'project')}",
         )
+        close_status = "errored"
+        close_detail = "Project planning failed."
         try:
             if self.checkpoint_path:
                 sampling_client = await service_client.create_sampling_client(
@@ -147,8 +146,8 @@ class TinkerProjectPlanner:
                 raise PlannerUnavailable("Inkling returned a malformed or truncated plan response.")
 
             response_text = get_text_content(parsed_message).strip()
-            response_text = re.sub(r"^\s*\x60{3}(?:json)?\s*", "", response_text, flags=re.IGNORECASE)
-            response_text = re.sub(r"\s*\x60{3}\s*$", "", response_text)
+            response_text = re.sub(r"^\s*`{3}(?:json)?\s*", "", response_text, flags=re.IGNORECASE)
+            response_text = re.sub(r"\s*`{3}\s*$", "", response_text)
             try:
                 plan = ProjectPlan.model_validate_json(response_text)
             except Exception as exc:
@@ -160,6 +159,8 @@ class TinkerProjectPlanner:
                 raise PlannerUnavailable(
                     f"Inkling returned {len(plan.tasks)} tasks; the request limit is {max_tasks}."
                 )
+            close_status = "success"
+            close_detail = "Project planning completed."
             return plan
         except PlannerUnavailable:
             raise
@@ -167,6 +168,6 @@ class TinkerProjectPlanner:
             raise PlannerUnavailable("Tinker project planning failed.") from exc
         finally:
             try:
-                await service_client.close("success")
+                await service_client.close(close_status, detail=close_detail)
             except Exception:
                 pass
