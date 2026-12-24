@@ -320,7 +320,7 @@ class InMemoryContextStore:
 
     async def add_ingest_run(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         saved = {"id": str(uuid4()), "user_id": user_id, **payload}
-        async with self._lock:
+        with self._lock:
             self.ingest_runs.append(saved)
         return saved
 
@@ -380,7 +380,7 @@ class InMemoryContextStore:
     async def review_fact(
         self, user_id: str, fact_id: str, review_status: str
     ) -> dict[str, Any] | None:
-        async with self._lock:
+        with self._lock:
             for key, fact in list(self.facts.items()):
                 if key[0] == user_id and fact["id"] == fact_id:
                     updated = {
