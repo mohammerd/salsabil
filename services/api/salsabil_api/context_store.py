@@ -288,16 +288,17 @@ class InMemoryContextStore:
 
     async def upsert_fact(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         key = (user_id, payload["source_id"], payload["fingerprint"])
-        existing = self.facts.get(key)
-        if existing and existing.get("reviewed_by_user") is True:
-            payload = {
-                **payload,
-                "review_status": existing["review_status"],
-                "reviewed_by_user": True,
-            }
-        return await self._upsert(
-            self.facts, key, {"user_id": user_id, **payload}
-        )
+        with self._lock:
+            existing = self.facts.get(key)
+            if existing and existing.get("reviewed_by_user") is True:
+                payload = {
+                    **payload,
+                    "review_status": existing["review_status"],
+                    "reviewed_by_user": True,
+                }
+            return await self._upsert(
+                self.facts, key, {"user_id": user_id, **payload}
+            )
 
     async def upsert_relationship(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._upsert(
@@ -311,12 +312,13 @@ class InMemoryContextStore:
 
     async def upsert_attention_item(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         key = (user_id, payload["fact_id"])
-        existing = self.attention.get(key)
-        if existing and existing.get("status") != "open":
-            payload = {**payload, "status": existing["status"]}
-        return await self._upsert(
-            self.attention, key, {"user_id": user_id, **payload}
-        )
+        with self._lock:
+            existing = self.attention.get(key)
+            if existing and existing.get("status") != "open":
+                payload = {**payload, "status": existing["status"]}
+            return await self._upsert(
+                self.attention, key, {"user_id": user_id, **payload}
+            )
 
     async def add_ingest_run(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         saved = {"id": str(uuid4()), "user_id": user_id, **payload}
