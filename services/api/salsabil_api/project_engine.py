@@ -319,7 +319,7 @@ class ProjectEngine:
                 existing_work=existing_work,
                 instruction=request.instruction,
                 max_tasks=request.max_tasks,
-                max_tokens=8192,
+                max_tokens=getattr(planner, "max_tokens", 8192),
             )
             output = plan.model_dump(mode="json")
             completed = await self.store.update_agent_run(
