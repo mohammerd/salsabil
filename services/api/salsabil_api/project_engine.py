@@ -198,7 +198,6 @@ class ProjectEngine:
                 "summary": summary,
                 "exact_payload": exact_payload,
                 "payload_hash": payload_hash,
-                "status": "pending_approval",
                 "expires_at": (now + timedelta(minutes=expires_in_minutes)).isoformat(),
                 "created_at": now.isoformat(),
             },
@@ -211,8 +210,8 @@ class ProjectEngine:
         if proposal is None:
             raise LookupError("Action proposal not found.")
         now = datetime.now(UTC)
-        if proposal["status"] != "pending_approval":
-            raise ValueError("Action proposal is not pending approval.")
+        if await self.store.get_action_decision(user_id, proposal_id):
+            raise ValueError("An action decision has already been recorded.")
         expires = datetime.fromisoformat(proposal["expires_at"].replace("Z", "+00:00"))
         if expires <= now:
             raise ValueError("Action proposal has expired.")
