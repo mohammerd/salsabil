@@ -330,6 +330,89 @@ def test_project_planning_saves_draft_agent_run_without_creating_work_items(
         app.dependency_overrides.pop(get_project_planner, None)
 
 
+def test_accept_project_plan_creates_proposed_work_and_is_idempotent(
+    project_client,
+) -> None:
+    client, store, _ = project_client
+
+    async def fake_planner() -> FakeProjectPlanner:
+        return FakeProjectPlanner()
+
+    app.dependency_overrides[get_project_planner] = fake_planner
+    try:
+        project = client.post("/v1/projects", json=project_payload()).json()
+        planned = client.post(
+            f"/v1/projects/{project['id']}/plan",
+            json={"instruction": "Make a small, verifiable plan.", "max_tasks": 10},
+        ).json()
+        run_id = planned["run"]["id"]
+
+        first = client.post(
+            f"/v1/projects/{project['id']}/agent-runs/{run_id}/accept",
+            json={"task_keys": ["T1", "T2"]},
+        )
+        assert first.status_code == 201
+        body = first.json()
+        assert body["status"] == "proposed"
+        assert body["external_actions_executed"] is False
+        assert body["newly_created_count"] == 2
+        assert len(body["work_items"]) == 2
+        assert all(row["status"] == "proposed" for row in body["work_items"])
+        assert all(row["created_by"] == "agent" for row in body["work_items"])
+        assert len(awaitable_dependencies(store, USER_A, project["id"])) == 1
+
+        replay = client.post(
+            f"/v1/projects/{project['id']}/agent-runs/{run_id}/accept",
+            json={"task_keys": ["T1", "T2"]},
+        )
+        assert replay.status_code == 201
+        assert replay.json()["newly_created_count"] == 0
+        assert len(store.work_items) == 2
+        assert len(awaitable_dependencies(store, USER_A, project["id"])) == 1
+    finally:
+        app.dependency_overrides.pop(get_project_planner, None)
+
+
+def awaitable_dependencies(store, user_id: str, project_id: str) -> list[dict]:
+    import asyncio
+
+    return asyncio.run(store.list_dependencies(user_id, project_id))
+
+
+def test_accept_plan_rejects_missing_prerequisite_and_unknown_task(
+    project_client,
+) -> None:
+    client, _, _ = project_client
+
+    async def fake_planner() -> FakeProjectPlanner:
+        return FakeProjectPlanner()
+
+    app.dependency_overrides[get_project_planner] = fake_planner
+    try:
+        project = client.post("/v1/projects", json=project_payload()).json()
+        planned = client.post(
+            f"/v1/projects/{project['id']}/plan",
+            json={"instruction": "Keep the plan small.", "max_tasks": 10},
+        ).json()
+        run_id = planned["run"]["id"]
+
+        missing = client.post(
+            f"/v1/projects/{project['id']}/agent-runs/{run_id}/accept",
+            json={"task_keys": ["T2"]},
+        )
+        assert missing.status_code == 422
+        assert "T1" in missing.json()["detail"]
+
+        unknown = client.post(
+            f"/v1/projects/{project['id']}/agent-runs/{run_id}/accept",
+            json={"task_keys": ["T9"]},
+        )
+        assert unknown.status_code == 422
+        assert "T9" in unknown.json()["detail"]
+    finally:
+        app.dependency_overrides.pop(get_project_planner, None)
+
+
 def test_project_plan_model_rejects_dependency_cycles() -> None:
     from pydantic import ValidationError
 
