@@ -6,16 +6,17 @@
 - [x] Create a responsive dashboard with clear setup states
 - [x] Add API health and capability-status endpoints
 - [x] Draft user-owned Supabase schema and RLS policies
-- [x] Add frontend/API/ML-data CI
+- [x] Add frontend/API/ML-data/SQL syntax CI
 
 ## Milestone 1 — Context Engine v1
 
 - [x] Normalized source, entity, fact and relationship models
 - [x] Tenant-scoped schema with RLS and composite owner foreign keys
 - [x] Idempotent ingestion and deterministic attention scoring
-- [x] Source-grounded evidence validation
+- [x] API and database evidence-grounding checks
 - [x] Full-text retrieval and context overview API
 - [x] Explicit accept/reject review for candidate facts
+- [x] Model-agnostic extraction interface and OpenAI-compatible adapter
 - [ ] Run SQL migration against a dedicated development Supabase project
 - [ ] Verify RLS with two real test users and run Supabase security advisors
 - [ ] Add integration tests against Postgres/PostgREST
@@ -23,7 +24,7 @@
 ## Milestone 2 — Identity and secure workspace
 
 - [ ] Dedicated Salsabil Supabase project
-- [ ] Supabase Auth for the web dashboard, email verification and recovery
+- [ ] Supabase Auth in the web dashboard, email verification and recovery
 - [ ] Authenticated browser-to-API session flow
 - [ ] User profile and timezone preferences
 - [ ] Deploy a protected Vercel preview and API service
@@ -39,8 +40,8 @@
 
 ## Milestone 4 — Extraction and personal intelligence
 
-- [ ] Model-agnostic structured extraction interface
-- [ ] Baseline extraction adapter and confidence calibration
+- [x] Structured extraction contract and local OpenAI-compatible API adapter
+- [ ] Hardware-specific vLLM dry run with Gemma 4 31B IT
 - [ ] Temporal conflict resolution and source updates
 - [ ] Entity merging and project relationship views
 - [ ] Priority ranking with explanations and user controls
@@ -55,7 +56,7 @@
 - [ ] 100–200 reviewed evaluation scenarios
 - [ ] Baseline comparison: Gemma 4 31B IT vs Qwen3.8-27B
 - [ ] 1,000+ reviewed training examples and 100+ evaluation examples
-- [ ] Hardware-specific QLoRA dry run
+- [ ] Run QLoRA only after data and GPU-memory gates pass
 - [ ] Held-out adapter evaluation and regression report
 - [ ] Release adapter only after measurable improvement and safety review
 
