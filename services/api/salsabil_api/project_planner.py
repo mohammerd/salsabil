@@ -62,8 +62,8 @@ class TinkerProjectPlanner:
     ) -> ProjectPlan:
         try:
             import tinker
-            from tinker_cookbook import model_info
-            from tinker_cookbook.renderers import get_renderer, get_text_content
+            from tml_renderers import chat, renderers
+            from tml_renderers.tinker import token_spans_to_tinker_model_input
             from tinker_cookbook.tokenizer_utils import get_tokenizer
         except ImportError as exc:
             raise PlannerUnavailable(
@@ -133,27 +133,32 @@ class TinkerProjectPlanner:
                     base_model=self.model_id
                 )
 
-            renderer_name = model_info.get_recommended_renderer_name(self.model_id)
-            renderer = get_renderer(renderer_name, get_tokenizer(self.model_id))
-            prompt = renderer.build_generation_prompt(messages, effort=self.effort)
+            renderer = renderers.Inkling2(effort=self.effort)
+            native_messages = chat.OpenAIMessage.from_openai_chat_dicts(messages)
+            spans, parser = renderer.render_for_completion(native_messages)
+            prompt = token_spans_to_tinker_model_input(spans)
             result = await sampling_client.sample(
                 prompt=prompt,
                 num_samples=1,
                 sampling_params=tinker.SamplingParams(
                     max_tokens=min(max_tokens, self.max_tokens),
                     temperature=1.0,
-                    stop=renderer.get_stop_sequences(),
+                    stop=renderer.stop(),
                 ),
             )
             if not result.sequences:
                 raise PlannerUnavailable("Tinker returned no project-plan completion.")
 
-            parsed_message, termination = renderer.parse_response(result.sequences[0].tokens)
-            termination_name = getattr(termination, "name", str(termination)).upper()
-            if "MALFORMED" in termination_name:
-                raise PlannerUnavailable("Inkling returned a malformed or truncated plan response.")
-
-            response_text = get_text_content(parsed_message).strip()
+            try:
+                parsed = parser.parse_tokens(result.sequences[0].tokens)
+                parsed_messages = chat.OpenAIMessage.to_openai_chat_dicts(parsed.messages)
+            except Exception as exc:
+                raise PlannerUnavailable(
+                    "Inkling returned an unparseable or truncated project plan."
+                ) from exc
+            if not parsed_messages:
+                raise PlannerUnavailable("Inkling returned an empty project-plan message.")
+            response_text = str(parsed_messages[-1].get("content") or "").strip()
             response_text = re.sub(r"^\s*`{3}(?:json)?\s*", "", response_text, flags=re.IGNORECASE)
             response_text = re.sub(r"\s*`{3}\s*$", "", response_text)
             try:
