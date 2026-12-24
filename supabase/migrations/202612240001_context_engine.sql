@@ -141,7 +141,7 @@ returns trigger
 language plpgsql
 security invoker
 set search_path = ''
-as $
+as $body$
 declare
   source_text text;
   evidence_text text;
@@ -170,7 +170,7 @@ begin
 
   return new;
 end;
-$;
+$body$;
 
 revoke all on function public.enforce_context_evidence() from public, anon, authenticated;
 
