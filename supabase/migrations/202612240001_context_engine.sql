@@ -134,6 +134,58 @@ create table if not exists public.context_ingest_runs (
     references public.context_sources(user_id, id) on delete set null (source_id)
 );
 
+-- Enforce evidence grounding at the database boundary too. SECURITY INVOKER
+-- preserves RLS on context_sources; the function is not an application RPC.
+create or replace function public.enforce_context_evidence()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $
+declare
+  source_text text;
+  evidence_text text;
+begin
+  select pg_catalog.regexp_replace(
+    pg_catalog.lower(
+      pg_catalog.concat_ws(' ', coalesce(source.title, ''), coalesce(source.content_excerpt, ''))
+    ),
+    '[[:space:]]+', ' ', 'g'
+  )
+  into source_text
+  from public.context_sources as source
+  where source.id = new.source_id
+    and source.user_id = new.user_id;
+
+  evidence_text := pg_catalog.regexp_replace(
+    pg_catalog.lower(coalesce(new.evidence_excerpt, '')),
+    '[[:space:]]+', ' ', 'g'
+  );
+
+  if source_text is null or evidence_text = ''
+     or pg_catalog.position(evidence_text in source_text) = 0 then
+    raise exception 'Evidence excerpt must appear in the user's source record.'
+      using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$;
+
+revoke all on function public.enforce_context_evidence() from public, anon, authenticated;
+
+drop trigger if exists context_facts_evidence_guard on public.context_facts;
+create trigger context_facts_evidence_guard
+before insert or update of user_id, source_id, evidence_excerpt
+on public.context_facts
+for each row execute function public.enforce_context_evidence();
+
+drop trigger if exists context_relationships_evidence_guard on public.context_relationships;
+create trigger context_relationships_evidence_guard
+before insert or update of user_id, source_id, evidence_excerpt
+on public.context_relationships
+for each row execute function public.enforce_context_evidence();
+
 create index if not exists context_sources_user_time_idx
   on public.context_sources (user_id, occurred_at desc nulls last);
 create index if not exists context_sources_search_idx
