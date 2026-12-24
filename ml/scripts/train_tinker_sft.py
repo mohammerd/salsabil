@@ -64,12 +64,12 @@ def build_conversations(records: list[dict[str, Any]]) -> list[list[dict[str, st
 def build_tinker_training_data(
     records: list[dict[str, Any]], renderer: Any, max_length: int
 ) -> list[Any]:
-    """Use the Cookbook's supported renderer-to-Datum conversion."""
+    """Use the official Cookbook renderer and Tinker Datum conversion."""
     from tinker_cookbook.renderers import TrainOnWhat
     from tinker_cookbook.supervised.data import conversation_to_datum
 
     conversations = build_conversations(records)
-    datums = [
+    return [
         conversation_to_datum(
             conversation,
             renderer,
@@ -78,9 +78,6 @@ def build_tinker_training_data(
         )
         for conversation in conversations
     ]
-    if not datums:
-        raise ValueError("No Tinker training datums were produced.")
-    return datums
 
 
 def parse_args() -> argparse.Namespace:
