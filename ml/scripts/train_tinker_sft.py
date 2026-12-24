@@ -7,6 +7,7 @@ import json
 import math
 import os
 import random
+import re
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -227,7 +228,26 @@ async def run_training(args: argparse.Namespace) -> None:
                         f"{epoch + 1}/{args.epochs}; batch {batch_number}/{len(batches)}"
                     )
 
-        sampling_client = await training_client.save_weights_and_get_sampling_client()
+        checkpoint_name = re.sub(
+            r"[^a-zA-Z0-9_-]+",
+            "-",
+            f"salsabil-{args.experiment_name}-{datetime.now(UTC).strftime('%Y%m%d%H%M%S')}",
+        ).strip("-")
+        checkpoint_result = await training_client.save_weights_for_sampler(
+            checkpoint_name,
+            user_metadata={
+                "project": "salsabil",
+                "dataset": "salsabilopsbench",
+                "model_id": MODEL_ID,
+                "experiment_name": args.experiment_name,
+            },
+        )
+        checkpoint_path = checkpoint_result.path
+        if not checkpoint_path:
+            raise RuntimeError("Tinker did not return a persistent sampler checkpoint path.")
+        sampling_client = await service_client.create_sampling_client(
+            model_path=checkpoint_path
+        )
         args.output_dir.mkdir(parents=True, exist_ok=True)
         metadata = {
             "experiment_name": args.experiment_name,
@@ -256,6 +276,8 @@ async def run_training(args: argparse.Namespace) -> None:
             "estimated_training_cost_usd": round(estimated_cost, 4),
             "published_training_rate_usd_per_million_tokens": TRAINING_USD_PER_MILLION_TOKENS,
             "budget_note": "Estimate only. Not a provider-side hard billing limit.",
+            "checkpoint_name": checkpoint_name,
+            "checkpoint_path": checkpoint_path,
             "sampling_client_created": sampling_client is not None,
             "evaluation_status": "pending; run the separate frozen-test evaluation before promotion",
             "deployment": "Not deployed. Requires held-out benchmark review and approval.",
