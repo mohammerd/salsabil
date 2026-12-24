@@ -192,8 +192,8 @@ create index if not exists work_events_user_item_created_idx
   on public.work_item_events (user_id, work_item_id, created_at desc);
 create index if not exists agent_runs_user_project_created_idx
   on public.agent_runs (user_id, project_id, created_at desc);
-create index if not exists action_proposals_user_status_idx
-  on public.action_proposals (user_id, status, expires_at);
+create index if not exists action_proposals_user_expiry_idx
+  on public.action_proposals (user_id, expires_at);
 create index if not exists action_executions_user_proposal_idx
   on public.action_executions (user_id, proposal_id, started_at desc);
 
@@ -247,6 +247,7 @@ create policy "owners append their work item events" on public.work_item_events
   for insert to authenticated
   with check (
     user_id = (select auth.uid())
+    and actor_type = 'user'
     and exists (
       select 1 from public.work_items
       where id = work_item_id and user_id = (select auth.uid())
