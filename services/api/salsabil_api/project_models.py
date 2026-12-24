@@ -1,0 +1,167 @@
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class ProjectStatus(StrEnum):
+    active = "active"
+    paused = "paused"
+    completed = "completed"
+    archived = "archived"
+
+
+class WorkItemType(StrEnum):
+    milestone = "milestone"
+    task = "task"
+    research = "research"
+    deliverable = "deliverable"
+    review = "review"
+    decision = "decision"
+
+
+class WorkItemStatus(StrEnum):
+    proposed = "proposed"
+    planned = "planned"
+    in_progress = "in_progress"
+    blocked = "blocked"
+    done = "done"
+    cancelled = "cancelled"
+
+
+class OwnerType(StrEnum):
+    user = "user"
+    salsabil = "salsabil"
+    external = "external"
+
+
+class DependencyType(StrEnum):
+    blocks = "blocks"
+    relates_to = "relates_to"
+
+
+class ActionType(StrEnum):
+    send_email = "send_email"
+    modify_calendar = "modify_calendar"
+    create_file = "create_file"
+    update_repository = "update_repository"
+    publish_content = "publish_content"
+    submit_application = "submit_application"
+    place_call = "place_call"
+    other = "other"
+
+
+class ProjectCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=2, max_length=200)
+    mission: str = Field(min_length=10, max_length=3000)
+    goals: list[str] = Field(default_factory=list, max_length=30)
+    success_metrics: list[str] = Field(default_factory=list, max_length=30)
+    constraints: list[str] = Field(default_factory=list, max_length=50)
+    working_context: dict[str, Any] = Field(default_factory=dict)
+    status: ProjectStatus = ProjectStatus.active
+
+    @field_validator("name", "mission")
+    @classmethod
+    def trim_required_text(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("This field cannot be blank.")
+        return cleaned
+
+
+class ProjectUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=2, max_length=200)
+    mission: str | None = Field(default=None, min_length=10, max_length=3000)
+    goals: list[str] | None = Field(default=None, max_length=30)
+    success_metrics: list[str] | None = Field(default=None, max_length=30)
+    constraints: list[str] | None = Field(default=None, max_length=50)
+    working_context: dict[str, Any] | None = None
+    status: ProjectStatus | None = None
+
+
+class WorkItemCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    item_type: WorkItemType = WorkItemType.task
+    title: str = Field(min_length=2, max_length=300)
+    description: str = Field(default="", max_length=6000)
+    priority: int = Field(default=3, ge=1, le=5)
+    due_at: datetime | None = None
+    owner_type: OwnerType = OwnerType.salsabil
+    parent_id: str | None = None
+    acceptance_criteria: list[str] = Field(default_factory=list, max_length=30)
+    status: WorkItemStatus = WorkItemStatus.proposed
+
+    @field_validator("title")
+    @classmethod
+    def trim_title(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Work item title cannot be blank.")
+        return cleaned
+
+    @field_validator("due_at")
+    @classmethod
+    def require_aware_due_date(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            raise ValueError("Due dates must include a timezone.")
+        return value
+
+
+class WorkItemUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, min_length=2, max_length=300)
+    description: str | None = Field(default=None, max_length=6000)
+    status: WorkItemStatus | None = None
+    priority: int | None = Field(default=None, ge=1, le=5)
+    due_at: datetime | None = None
+    owner_type: OwnerType | None = None
+    acceptance_criteria: list[str] | None = Field(default=None, max_length=30)
+    completion_evidence: list[str] | None = Field(default=None, max_length=30)
+
+    @field_validator("due_at")
+    @classmethod
+    def require_aware_due_date(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            raise ValueError("Due dates must include a timezone.")
+        return value
+
+
+class DependencyCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    depends_on_item_id: str
+    dependency_type: DependencyType = DependencyType.blocks
+
+
+class ActionProposalCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tool_name: str = Field(min_length=1, max_length=120)
+    action_type: ActionType
+    summary: str = Field(min_length=5, max_length=1000)
+    exact_payload: dict[str, Any]
+    work_item_id: str | None = None
+    expires_in_minutes: int = Field(default=15, ge=1, le=60)
+
+
+class ActionDecisionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: str = Field(pattern="^(approved|rejected)$")
+    payload_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    rationale: str = Field(default="", max_length=1000)
+
+
+def slugify(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-")
+    return slug[:100] or "project"
