@@ -17,6 +17,10 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8.3,<10"]
 
+# Optional remote project planner. It is disabled by default and is not needed
+# for the API's context/project CRUD endpoints.
+tinker = ["tinker-cookbook>=0.8.0,<1"]
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
