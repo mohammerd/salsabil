@@ -44,11 +44,13 @@ class OpenAICompatibleExtractor:
         model: str,
         api_key: str | None = None,
         timeout_seconds: float = 45.0,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key
         self.timeout_seconds = timeout_seconds
+        self.transport = transport
 
     async def extract(self, source: SourceInput) -> ExtractionResult:
         schema: dict[str, Any] = ExtractionResult.model_json_schema()
@@ -102,7 +104,10 @@ class OpenAICompatibleExtractor:
         }
 
         try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+            async with httpx.AsyncClient(
+                timeout=self.timeout_seconds,
+                transport=self.transport,
+            ) as client:
                 response = await client.post(
                     f"{self.base_url}/chat/completions",
                     json=body,
