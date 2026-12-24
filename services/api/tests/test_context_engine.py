@@ -1,0 +1,193 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from salsabil_api.auth import AuthContext, get_auth_context
+from salsabil_api.context_engine import ContextEngine, score_attention
+from salsabil_api.context_models import IngestRequest
+from salsabil_api.context_store import InMemoryContextStore
+from salsabil_api.dependencies import get_context_engine
+from salsabil_api.main import app
+
+USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+USER_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+NOW = datetime.now(UTC)
+
+
+def make_payload(external_id: str = "synthetic-001") -> dict:
+    due = (NOW + timedelta(hours=12)).isoformat()
+    return {
+        "source": {
+            "provider": "manual",
+            "external_id": external_id,
+            "title": "Northstar Research Award",
+            "source_url": "https://example.org/opportunity",
+            "content_excerpt": (
+                "The Northstar Research Award application deadline is "
+                "15 February 2027 at 17:00 Africa/Lagos."
+            ),
+            "occurred_at": NOW.isoformat(),
+            "metadata": {"fixture": "synthetic"},
+        },
+        "entities": [
+            {"entity_type": "project", "name": "Salsabil", "description": "Personal intelligence platform"}
+        ],
+        "facts": [
+            {
+                "fact_type": "deadline",
+                "subject": "Submit Northstar Research Award application",
+                "predicate": "due_at",
+                "object_text": "15 February 2027 at 17:00 Africa/Lagos",
+                "entity_name": "Salsabil",
+                "entity_type": "project",
+                "due_at": due,
+                "confidence": 0.92,
+                "evidence_excerpt": "application deadline is 15 February 2027 at 17:00 Africa/Lagos",
+                "impact": 5,
+            }
+        ],
+        "relationships": [
+            {
+                "from_name": "Salsabil",
+                "from_type": "project",
+                "relationship_type": "may_apply_for",
+                "to_name": "Northstar Research Award",
+                "to_type": "opportunity",
+                "confidence": 0.85,
+                "evidence_excerpt": "The award is relevant to the Salsabil project.",
+            }
+        ],
+    }
+
+
+def test_attention_score_is_deterministic_and_explained() -> None:
+    score, reasons = score_attention(
+        due_at=NOW + timedelta(hours=2), impact=5, confidence=0.9, now=NOW
+    )
+    assert score == 94.0
+    assert "Due within 24 hours" in reasons
+    assert "Impact level 5/5" in reasons
+
+
+def test_overdue_attention_scores_above_distant_deadline() -> None:
+    overdue, _ = score_attention(
+        due_at=NOW - timedelta(hours=2), impact=3, confidence=0.8, now=NOW
+    )
+    distant, _ = score_attention(
+        due_at=NOW + timedelta(days=90), impact=3, confidence=0.8, now=NOW
+    )
+    assert overdue > distant
+
+
+def test_ingestion_is_idempotent_and_links_evidence() -> None:
+    store = InMemoryContextStore()
+    engine = ContextEngine(store)
+    request = IngestRequest.model_validate(make_payload())
+
+    first = __import__("asyncio").run(engine.ingest(USER_A, request))
+    second = __import__("asyncio").run(engine.ingest(USER_A, request))
+
+    assert first["source"]["id"] == second["source"]["id"]
+    assert first["facts"][0]["id"] == second["facts"][0]["id"]
+    assert len(store.sources) == 1
+    assert len(store.facts) == 1
+    assert len(store.relationships) == 1
+    assert len(store.attention) == 1
+    assert first["facts"][0]["source_id"] == first["source"]["id"]
+    assert first["facts"][0]["evidence_excerpt"]
+
+
+def test_memory_store_isolates_each_user() -> None:
+    store = InMemoryContextStore()
+    engine = ContextEngine(store)
+    request = IngestRequest.model_validate(make_payload())
+    __import__("asyncio").run(engine.ingest(USER_A, request))
+
+    results_a = __import__("asyncio").run(store.search(USER_A, "Northstar", 20))
+    results_b = __import__("asyncio").run(store.search(USER_B, "Northstar", 20))
+    overview_b = __import__("asyncio").run(store.overview(USER_B, 10))
+
+    assert results_a
+    assert results_b == []
+    assert overview_b["sources"] == 0
+    assert overview_b["facts"] == 0
+
+
+def test_review_decision_survives_duplicate_ingestion() -> None:
+    store = InMemoryContextStore()
+    engine = ContextEngine(store)
+    request = IngestRequest.model_validate(make_payload())
+    first = __import__("asyncio").run(engine.ingest(USER_A, request))
+    fact_id = first["facts"][0]["id"]
+
+    reviewed = __import__("asyncio").run(store.review_fact(USER_A, fact_id, "accepted"))
+    assert reviewed and reviewed["reviewed_by_user"] is True
+
+    second = __import__("asyncio").run(engine.ingest(USER_A, request))
+    assert second["facts"][0]["review_status"] == "accepted"
+    assert second["facts"][0]["reviewed_by_user"] is True
+
+
+@pytest.fixture
+def context_client():
+    store = InMemoryContextStore()
+    engine = ContextEngine(store)
+
+    async def fake_auth() -> AuthContext:
+        return AuthContext(user_id=USER_A, access_token="test-only-token")
+
+    async def fake_engine() -> ContextEngine:
+        return engine
+
+    app.dependency_overrides[get_auth_context] = fake_auth
+    app.dependency_overrides[get_context_engine] = fake_engine
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_context_api_ingest_overview_and_search(context_client: TestClient) -> None:
+    response = context_client.post("/v1/context/ingest", json=make_payload())
+    assert response.status_code == 201
+    body = response.json()
+    assert len(body["facts"]) == 1
+    assert len(body["relationships"]) == 1
+    assert body["attention_items"][0]["priority_score"] > 0
+
+    overview = context_client.get("/v1/context/overview")
+    assert overview.status_code == 200
+    assert overview.json()["sources"] == 1
+    assert overview.json()["facts"] == 1
+
+    search = context_client.get("/v1/context/search", params={"q": "Northstar"})
+    assert search.status_code == 200
+    assert search.json()["count"] >= 1
+
+
+def test_context_api_rejects_missing_token() -> None:
+    response = TestClient(app).get("/v1/context/overview")
+    assert response.status_code == 401
+
+
+def test_fact_review_endpoint_marks_user_reviewed(context_client: TestClient) -> None:
+    ingested = context_client.post("/v1/context/ingest", json=make_payload()).json()
+    fact_id = ingested["facts"][0]["id"]
+
+    response = context_client.patch(
+        f"/v1/context/facts/{fact_id}/review",
+        json={"review_status": "accepted"},
+    )
+    assert response.status_code == 200
+    assert response.json()["review_status"] == "accepted"
+    assert response.json()["reviewed_by_user"] is True
+
+
+def test_ingest_payload_rejects_naive_timestamps() -> None:
+    payload = make_payload()
+    payload["facts"][0]["due_at"] = "2027-02-15T17:00:00"
+    with pytest.raises(ValueError):
+        IngestRequest.model_validate(payload)
