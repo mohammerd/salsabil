@@ -316,13 +316,13 @@ def test_project_planning_saves_draft_agent_run_without_creating_work_items(
         linked = client.post(
             f"/v1/projects/{project['id']}/sources",
             json={
-                "source_id": "synthetic-context-source-1",
+                "source_id": "11111111-1111-4111-8111-111111111111",
                 "relation": "requirement",
                 "note": "Owner-designated project requirement.",
             },
         )
         assert linked.status_code == 201
-        store.project_sources[(USER_A, project["id"], "synthetic-context-source-1")]["source"] = {
+        store.project_sources[(USER_A, project["id"], "11111111-1111-4111-8111-111111111111")]["source"] = {
             "title": "Owner-approved project brief",
             "provider": "manual",
             "occurred_at": "2026-12-24T20:00:00+01:00",
