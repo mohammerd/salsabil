@@ -9,14 +9,32 @@ from fastapi.testclient import TestClient
 
 from salsabil_api.auth import AuthContext, get_auth_context
 from salsabil_api.context_engine import ContextEngine, score_attention
-from salsabil_api.context_models import IngestRequest
+from salsabil_api.context_models import FactInput, FactType, IngestRequest, SourceInput
 from salsabil_api.context_store import InMemoryContextStore
-from salsabil_api.dependencies import get_context_engine
+from salsabil_api.dependencies import get_context_engine, get_context_extractor
+from salsabil_api.extractor import ExtractionResult
 from salsabil_api.main import app
 
 USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 USER_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 NOW = datetime.now(UTC)
+
+
+
+class FakeExtractor:
+    async def extract(self, source: SourceInput) -> ExtractionResult:
+        return ExtractionResult(
+            facts=[
+                FactInput(
+                    fact_type=FactType.deadline,
+                    subject="Review source deadline",
+                    predicate="mentions",
+                    confidence=0.8,
+                    evidence_excerpt=source.content_excerpt[:80],
+                    impact=3,
+                )
+            ]
+        )
 
 
 def make_payload(external_id: str = "synthetic-001") -> dict:
@@ -93,7 +111,7 @@ def test_ingestion_is_idempotent_and_links_evidence() -> None:
     request = IngestRequest.model_validate(make_payload())
 
     first = asyncio.run(engine.ingest(USER_A, request))
-    second = __import__("asyncio").run(engine.ingest(USER_A, request))
+    second = asyncio.run(engine.ingest(USER_A, request))
 
     assert first["source"]["id"] == second["source"]["id"]
     assert first["facts"][0]["id"] == second["facts"][0]["id"]
@@ -109,11 +127,11 @@ def test_memory_store_isolates_each_user() -> None:
     store = InMemoryContextStore()
     engine = ContextEngine(store)
     request = IngestRequest.model_validate(make_payload())
-    __import__("asyncio").run(engine.ingest(USER_A, request))
+    asyncio.run(engine.ingest(USER_A, request))
 
-    results_a = __import__("asyncio").run(store.search(USER_A, "Northstar", 20))
-    results_b = __import__("asyncio").run(store.search(USER_B, "Northstar", 20))
-    overview_b = __import__("asyncio").run(store.overview(USER_B, 10))
+    results_a = asyncio.run(store.search(USER_A, "Northstar", 20))
+    results_b = asyncio.run(store.search(USER_B, "Northstar", 20))
+    overview_b = asyncio.run(store.overview(USER_B, 10))
 
     assert results_a
     assert results_b == []
@@ -125,13 +143,13 @@ def test_review_decision_survives_duplicate_ingestion() -> None:
     store = InMemoryContextStore()
     engine = ContextEngine(store)
     request = IngestRequest.model_validate(make_payload())
-    first = __import__("asyncio").run(engine.ingest(USER_A, request))
+    first = asyncio.run(engine.ingest(USER_A, request))
     fact_id = first["facts"][0]["id"]
 
-    reviewed = __import__("asyncio").run(store.review_fact(USER_A, fact_id, "accepted"))
+    reviewed = asyncio.run(store.review_fact(USER_A, fact_id, "accepted"))
     assert reviewed and reviewed["reviewed_by_user"] is True
 
-    second = __import__("asyncio").run(engine.ingest(USER_A, request))
+    second = asyncio.run(engine.ingest(USER_A, request))
     assert second["facts"][0]["review_status"] == "accepted"
     assert second["facts"][0]["reviewed_by_user"] is True
 
@@ -147,8 +165,12 @@ def context_client():
     async def fake_engine() -> ContextEngine:
         return engine
 
+    async def fake_extractor() -> FakeExtractor:
+        return FakeExtractor()
+
     app.dependency_overrides[get_auth_context] = fake_auth
     app.dependency_overrides[get_context_engine] = fake_engine
+    app.dependency_overrides[get_context_extractor] = fake_extractor
     try:
         yield TestClient(app)
     finally:
@@ -206,7 +228,7 @@ def test_ingest_rejects_evidence_not_present_in_source() -> None:
     request = IngestRequest.model_validate(payload)
 
     with pytest.raises(ValueError, match="Evidence excerpt must appear"):
-        __import__("asyncio").run(engine.ingest(USER_A, request))
+        asyncio.run(engine.ingest(USER_A, request))
 
     assert len(store.sources) == 0
     assert len(store.facts) == 0
@@ -225,3 +247,29 @@ def test_source_url_rejects_non_http_schemes() -> None:
     payload["source"]["source_url"] = "javascript:alert(1)"
     with pytest.raises(ValueError, match="http or https"):
         IngestRequest.model_validate(payload)
+
+
+def test_model_analysis_endpoint_uses_extractor_then_context_guards(
+    context_client: TestClient,
+) -> None:
+    response = context_client.post(
+        "/v1/context/analyze",
+        json=make_payload()["source"],
+    )
+    assert response.status_code == 201
+    body = response.json()
+    assert len(body["facts"]) == 1
+    assert body["facts"][0]["review_status"] == "candidate"
+    assert body["facts"][0]["reviewed_by_user"] is False
+
+
+def test_user_cannot_set_candidate_as_a_review_decision(
+    context_client: TestClient,
+) -> None:
+    ingested = context_client.post("/v1/context/ingest", json=make_payload()).json()
+    fact_id = ingested["facts"][0]["id"]
+    response = context_client.patch(
+        f"/v1/context/facts/{fact_id}/review",
+        json={"review_status": "candidate"},
+    )
+    assert response.status_code == 422
