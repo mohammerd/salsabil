@@ -8,6 +8,7 @@ from typing import Any
 from salsabil_api.project_models import (
     ProjectCreate,
     PlanAcceptanceRequest,
+    ProjectSourceCreate,
     ProjectPlan,
     ProjectPlanRequest,
     ProjectUpdate,
@@ -76,6 +77,29 @@ class ProjectEngine:
             "dependencies": dependencies,
             "work_summary": counts,
         }
+
+
+    async def link_project_source(
+        self, user_id: str, project_id: str, request: ProjectSourceCreate
+    ) -> dict[str, Any]:
+        if await self.store.get_project(user_id, project_id) is None:
+            raise LookupError("Project not found.")
+        return await self.store.link_project_source(
+            user_id,
+            project_id,
+            {
+                "source_id": request.source_id,
+                "relation": request.relation.value,
+                "note": request.note,
+            },
+        )
+
+    async def list_project_sources(
+        self, user_id: str, project_id: str
+    ) -> list[dict[str, Any]]:
+        if await self.store.get_project(user_id, project_id) is None:
+            raise LookupError("Project not found.")
+        return await self.store.list_project_sources(user_id, project_id)
 
     async def create_work_item(
         self, user_id: str, project_id: str, request: WorkItemCreate
@@ -266,6 +290,22 @@ class ProjectEngine:
             if request.include_existing_work
             else []
         )
+        linked_sources = (
+            await self.store.list_project_sources(user_id, project_id)
+            if request.include_linked_sources
+            else []
+        )
+        safe_sources = [
+            {
+                "relation": row.get("relation"),
+                "title": (row.get("source") or {}).get("title"),
+                "provider": (row.get("source") or {}).get("provider"),
+                "occurred_at": (row.get("source") or {}).get("occurred_at"),
+                "excerpt": ((row.get("source") or {}).get("content_excerpt") or "")[:2000],
+            }
+            for row in linked_sources[:20]
+            if row.get("source")
+        ]
         model_id = planner.model_id
         safe_input = {
             "project": {
@@ -284,6 +324,7 @@ class ProjectEngine:
                 }
                 for item in existing_work[:100]
             ],
+            "linked_sources": safe_sources,
             "instruction": request.instruction,
             "max_tasks": request.max_tasks,
         }
@@ -304,7 +345,8 @@ class ProjectEngine:
                 "input_hash": input_hash,
                 "input_summary": (
                     f"Draft plan for {project.get('name', 'project')}. "
-                    f"Existing work items: {len(existing_work)}."
+                    f"Existing work items: {len(existing_work)}. "
+                    f"Linked evidence sources included: {len(safe_sources)}."
                 )[:3000],
                 "output": {},
                 "error_code": None,
@@ -317,6 +359,7 @@ class ProjectEngine:
             plan = await planner.plan(
                 project=project,
                 existing_work=existing_work,
+                linked_sources=safe_sources,
                 instruction=request.instruction,
                 max_tasks=request.max_tasks,
                 max_tokens=getattr(planner, "max_tokens", 8192),
