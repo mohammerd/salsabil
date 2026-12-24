@@ -5,8 +5,17 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from salsabil_api.project_models import ProjectCreate, ProjectUpdate, WorkItemCreate, WorkItemUpdate, slugify
+from salsabil_api.project_models import (
+    ProjectCreate,
+    ProjectPlan,
+    ProjectPlanRequest,
+    ProjectUpdate,
+    WorkItemCreate,
+    WorkItemUpdate,
+    slugify,
+)
 from salsabil_api.project_store import ProjectStore
+from salsabil_api.project_planner import ProjectPlanner
 
 
 class ProjectEngine:
@@ -238,3 +247,115 @@ class ProjectEngine:
                 "decided_at": now.isoformat(),
             },
         )
+
+
+    async def plan_project(
+        self,
+        user_id: str,
+        project_id: str,
+        request: ProjectPlanRequest,
+        planner: ProjectPlanner,
+    ) -> dict[str, Any]:
+        project = await self.store.get_project(user_id, project_id)
+        if project is None:
+            raise LookupError("Project not found.")
+
+        existing_work = (
+            await self.store.list_work_items(user_id, project_id)
+            if request.include_existing_work
+            else []
+        )
+        model_id = planner.model_id
+        safe_input = {
+            "project": {
+                "name": project.get("name"),
+                "mission": project.get("mission"),
+                "goals": project.get("goals", []),
+                "success_metrics": project.get("success_metrics", []),
+                "constraints": project.get("constraints", []),
+                "working_context": project.get("working_context", {}),
+            },
+            "existing_work": [
+                {
+                    "title": item.get("title"),
+                    "status": item.get("status"),
+                    "priority": item.get("priority"),
+                }
+                for item in existing_work[:100]
+            ],
+            "instruction": request.instruction,
+            "max_tasks": request.max_tasks,
+        }
+        input_json = json.dumps(
+            safe_input, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        )
+        input_hash = hashlib.sha256(input_json.encode("utf-8")).hexdigest()
+        now = datetime.now(UTC).isoformat()
+        run = await self.store.create_agent_run(
+            user_id,
+            {
+                "project_id": project_id,
+                "work_item_id": None,
+                "run_type": "planning",
+                "status": "running",
+                "model_id": model_id,
+                "checkpoint_id": None,
+                "input_hash": input_hash,
+                "input_summary": (
+                    f"Draft plan for {project.get('name', 'project')}. "
+                    f"Existing work items: {len(existing_work)}."
+                )[:3000],
+                "output": {},
+                "error_code": None,
+                "started_at": now,
+                "completed_at": None,
+                "created_at": now,
+            },
+        )
+        try:
+            plan = await planner.plan(
+                project=project,
+                existing_work=existing_work,
+                instruction=request.instruction,
+                max_tasks=request.max_tasks,
+                max_tokens=8192,
+            )
+            output = plan.model_dump(mode="json")
+            completed = await self.store.update_agent_run(
+                user_id,
+                run["id"],
+                {
+                    "status": "completed",
+                    "output": output,
+                    "completed_at": datetime.now(UTC).isoformat(),
+                },
+            )
+            return {
+                "run": completed or run,
+                "plan": output,
+                "task_status": "proposed_only",
+                "external_actions_executed": False,
+                "note": (
+                    "This is a draft plan. Review it before creating work items. "
+                    "Nothing has been executed or externally committed."
+                ),
+            }
+        except Exception as exc:
+            await self.store.update_agent_run(
+                user_id,
+                run["id"],
+                {
+                    "status": "failed",
+                    "error_code": type(exc).__name__[:100],
+                    "completed_at": datetime.now(UTC).isoformat(),
+                },
+            )
+            raise
+
+    async def list_planning_runs(
+        self, user_id: str, project_id: str, limit: int = 20
+    ) -> list[dict[str, Any]]:
+        project = await self.store.get_project(user_id, project_id)
+        if project is None:
+            raise LookupError("Project not found.")
+        return await self.store.list_agent_runs(user_id, project_id, limit)
