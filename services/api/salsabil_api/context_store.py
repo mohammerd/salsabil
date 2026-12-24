@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import asyncio
+from threading import RLock
 from typing import Any, Protocol
 from uuid import uuid4
 
@@ -265,10 +265,10 @@ class InMemoryContextStore:
         self.relationships: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
         self.attention: dict[tuple[str, str], dict[str, Any]] = {}
         self.ingest_runs: list[dict[str, Any]] = []
-        self._lock = asyncio.Lock()
+        self._lock = RLock()
 
     async def _upsert(self, target: dict[Any, dict[str, Any]], key: Any, payload: dict[str, Any]) -> dict[str, Any]:
-        async with self._lock:
+        with self._lock:
             current = target.get(key)
             saved = {**(current or {}), **payload, "id": (current or {}).get("id", str(uuid4()))}
             target[key] = saved
