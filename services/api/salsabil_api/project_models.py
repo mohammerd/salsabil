@@ -268,3 +268,16 @@ class ProjectPlan(BaseModel):
         for key in by_key:
             visit(key)
         return self
+
+
+class PlanAcceptanceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task_keys: list[str] = Field(min_length=1, max_length=30)
+
+    @field_validator("task_keys")
+    @classmethod
+    def require_unique_task_keys(cls, value: list[str]) -> list[str]:
+        if len(value) != len(set(value)):
+            raise ValueError("task_keys must be unique.")
+        return value
