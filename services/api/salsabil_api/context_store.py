@@ -87,7 +87,7 @@ class SupabaseContextStore:
     async def upsert_source(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._upsert(
             "context_sources",
-            "user_id,provider,external_id",
+            "user_id,provider,external_id,content_hash",
             {"user_id": user_id, **payload},
         )
 
@@ -259,7 +259,7 @@ class InMemoryContextStore:
     """Deterministic per-user store for unit tests and local API development only."""
 
     def __init__(self) -> None:
-        self.sources: dict[tuple[str, str, str], dict[str, Any]] = {}
+        self.sources: dict[tuple[str, str, str, str], dict[str, Any]] = {}
         self.entities: dict[tuple[str, str, str], dict[str, Any]] = {}
         self.facts: dict[tuple[str, str, str], dict[str, Any]] = {}
         self.relationships: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
@@ -276,7 +276,13 @@ class InMemoryContextStore:
 
     async def upsert_source(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._upsert(
-            self.sources, (user_id, payload["provider"], payload["external_id"]),
+            self.sources,
+            (
+                user_id,
+                payload["provider"],
+                payload["external_id"],
+                payload["content_hash"],
+            ),
             {"user_id": user_id, **payload},
         )
 
@@ -329,7 +335,7 @@ class InMemoryContextStore:
     async def search(self, user_id: str, query: str, limit: int) -> list[dict[str, Any]]:
         terms = [term.casefold() for term in query.split() if term.strip()]
         results: list[dict[str, Any]] = []
-        for (owner, _, _), source in self.sources.items():
+        for (owner, _, _, _), source in self.sources.items():
             if owner != user_id:
                 continue
             haystack = f'{source.get("title", "")} {source.get("content_excerpt", "")}'.casefold()
@@ -348,7 +354,7 @@ class InMemoryContextStore:
             )).casefold()
             if all(term in haystack for term in terms) and fact.get("review_status") != "rejected":
                 source = next(
-                    (s for (source_owner, _, _), s in self.sources.items()
+                    (s for (source_owner, _, _, _), s in self.sources.items()
                      if source_owner == user_id and s["id"] == fact["source_id"]),
                     {},
                 )
@@ -363,7 +369,7 @@ class InMemoryContextStore:
         )[:limit]
 
     async def overview(self, user_id: str, limit: int) -> dict[str, Any]:
-        sources = [row for (owner, _, _), row in self.sources.items() if owner == user_id]
+        sources = [row for (owner, _, _, _), row in self.sources.items() if owner == user_id]
         entities = [row for (owner, _, _), row in self.entities.items() if owner == user_id]
         facts = [row for (owner, _, _), row in self.facts.items() if owner == user_id]
         attention = [row for (owner, _), row in self.attention.items() if owner == user_id]
