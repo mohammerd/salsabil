@@ -126,8 +126,8 @@ def main() -> None:
         "down_proj",
     ]
     peft_config = LoraConfig(
-        r=16,
-        lora_alpha=32,
+        r=32,
+        lora_alpha=64,
         lora_dropout=0.0,
         bias="none",
         task_type="CAUSAL_LM",
@@ -198,8 +198,8 @@ def main() -> None:
         "max_length": args.max_length,
         "precision": "nf4 4-bit frozen base with bf16/fp16 adapter compute",
         "lora": {
-            "r": 16,
-            "alpha": 32,
+            "r": 32,
+            "alpha": 64,
             "dropout": 0.0,
             "target_modules": target_modules,
             "excluded_modules": "vision_tower and audio_tower",
