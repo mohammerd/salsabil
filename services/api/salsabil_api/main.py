@@ -47,6 +47,11 @@ def status() -> dict[str, object]:
         },
         "capabilities": {
             "context_ingestion_api": True,
+            "model_extraction": (
+                "configured"
+                if settings.extraction_enabled and settings.extractor_model
+                else "disabled"
+            ),
             "evidence_linked_facts": True,
             "temporal_relationships": True,
             "context_search": True,
