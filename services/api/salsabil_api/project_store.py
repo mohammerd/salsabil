@@ -20,6 +20,7 @@ class ProjectStore(Protocol):
     async def add_work_item_event(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]: ...
     async def create_action_proposal(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]: ...
     async def get_action_proposal(self, user_id: str, proposal_id: str) -> dict[str, Any] | None: ...
+    async def get_action_decision(self, user_id: str, proposal_id: str) -> dict[str, Any] | None: ...
     async def record_action_decision(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]: ...
 
 
@@ -179,6 +180,16 @@ class SupabaseProjectStore:
         )
         return rows[0] if isinstance(rows, list) and rows else None
 
+    async def get_action_decision(self, user_id: str, proposal_id: str) -> dict[str, Any] | None:
+        rows = await self._request(
+            "GET", "action_decisions",
+            params={
+                "select": "*", "proposal_id": f"eq.{proposal_id}",
+                "user_id": f"eq.{user_id}", "limit": "1",
+            },
+        )
+        return rows[0] if isinstance(rows, list) and rows else None
+
     async def record_action_decision(
         self, user_id: str, payload: dict[str, Any]
     ) -> dict[str, Any]:
@@ -298,14 +309,17 @@ class InMemoryProjectStore:
             row = self.action_proposals.get((user_id, proposal_id))
             return row.copy() if row else None
 
+    async def get_action_decision(self, user_id: str, proposal_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self.action_decisions.get((user_id, proposal_id))
+            return row.copy() if row else None
+
     async def record_action_decision(
         self, user_id: str, payload: dict[str, Any]
     ) -> dict[str, Any]:
         proposal = self.action_proposals.get((user_id, payload["proposal_id"]))
         if not proposal:
             raise RuntimeError("Action proposal not found for this owner.")
-        if proposal["status"] != "pending_approval":
-            raise RuntimeError("Action proposal is not pending approval.")
         if proposal["expires_at"] <= payload["decided_at"]:
             raise RuntimeError("Action proposal has expired.")
         if proposal["payload_hash"] != payload["payload_hash"]:
