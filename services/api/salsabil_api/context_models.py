@@ -59,12 +59,38 @@ class SourceInput(BaseModel):
     source_updated_at: datetime | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
+    @field_validator("source_url")
+    @classmethod
+    def validate_http_source_url(cls, value: str | None) -> str | None:
+        return validate_source_url(value)
+
+    @field_validator("metadata")
+    @classmethod
+    def bound_metadata_size(cls, value: dict[str, Any]) -> dict[str, Any]:
+        import json
+
+        if len(json.dumps(value, ensure_ascii=False, default=str)) > 5000:
+            raise ValueError("Metadata must be 5 KB or smaller.")
+        return value
+
     @field_validator("occurred_at", "source_updated_at")
     @classmethod
     def require_aware_datetimes(cls, value: datetime | None) -> datetime | None:
         if value is not None and value.tzinfo is None:
             raise ValueError("Datetime values must include a timezone.")
         return value
+
+
+
+def validate_source_url(value: str | None) -> str | None:
+    if value is None:
+        return None
+    from urllib.parse import urlsplit
+
+    parsed = urlsplit(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("Source URLs must use http or https.")
+    return value
 
 
 class EntityInput(BaseModel):
