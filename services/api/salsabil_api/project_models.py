@@ -4,6 +4,7 @@ import re
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -219,7 +220,7 @@ class ProjectSourceRelation(StrEnum):
 class ProjectSourceCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    source_id: str = Field(min_length=1, max_length=100)
+    source_id: UUID
     relation: ProjectSourceRelation = ProjectSourceRelation.context
     note: str = Field(default="", max_length=1000)
 
