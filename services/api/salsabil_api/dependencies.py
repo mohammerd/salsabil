@@ -28,14 +28,19 @@ async def get_context_engine(
             )
         store = get_development_store()
     elif settings.context_store_backend == "supabase":
-        if not settings.supabase_url or not settings.supabase_anon_key:
+        anon_key = (
+            settings.supabase_anon_key.get_secret_value().strip()
+            if settings.supabase_anon_key
+            else ""
+        )
+        if not settings.supabase_url or not anon_key:
             raise HTTPException(
                 status_code=503,
                 detail="Supabase context storage is not configured.",
             )
         store = SupabaseContextStore(
             settings.supabase_url,
-            settings.supabase_anon_key.get_secret_value(),
+            anon_key,
             auth.access_token,
         )
     else:
@@ -58,13 +63,14 @@ async def get_context_extractor() -> ContextExtractor:
             status_code=503,
             detail="No extraction model is configured.",
         )
+    api_key = (
+        settings.extractor_api_key.get_secret_value().strip()
+        if settings.extractor_api_key
+        else ""
+    )
     return OpenAICompatibleExtractor(
         base_url=settings.extractor_base_url,
         model=settings.extractor_model,
-        api_key=(
-            settings.extractor_api_key.get_secret_value()
-            if settings.extractor_api_key
-            else None
-        ),
+        api_key=api_key or None,
         timeout_seconds=settings.extractor_timeout_seconds,
     )
