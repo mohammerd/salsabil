@@ -1,49 +1,90 @@
-# Architecture
+# Salsabil architecture
+
+Salsabil is a project-aware personal intelligence and execution platform. The language model is one replaceable reasoning component; the source of truth is the Context and Project Engines.
 
 ## Current components
 
-- `apps/web`: Next.js App Router dashboard. The UI displays real setup states and does not imply accounts are connected.
-- `services/api`: FastAPI Context Engine API with Supabase bearer-token validation, owner-scoped storage, evidence-linked facts, temporal relationships, full-text retrieval and deterministic attention scoring.
-- `supabase/migrations`: draft schema for the application workspace and context graph. The Context Engine migration is not yet applied to a live project.
-- `ml/`: SalsabilBench schemas/fixtures, data source registry, model selection and an isolated Gemma 4 31B IT QLoRA experiment.
+- `apps/web`: Next.js dashboard foundation. It must show real connection and capability states, not pretend data.
+- `services/api`: FastAPI API with Supabase bearer-token validation, owner-scoped context, project/workspace management, dependency graphs, planning runs, action proposals and review.
+- `supabase/migrations`: draft Postgres schema for source history, facts, projects, work items, planning runs and approval records. These migrations have not been applied to a live Salsabil project.
+- `ml/`: SalsabilBench and SalsabilOpsBench schemas, synthetic draft generator, review workflow, group-disjoint splitting and Tinker training scaffold.
+- **Inkling 2 Small via Tinker**: selected model for post-training and optional project planning. It is disabled in the API by default.
 
-## Context Engine request flow
+## Core engines
 
-1. A source connector or manual import submits a normalized source version with a bounded content excerpt and metadata. A content hash preserves each changed version instead of overwriting earlier evidence.
-2. The API validates the Supabase bearer token through Supabase Auth. It does not trust user-supplied owner IDs.
-3. The API validates every fact and relationship evidence excerpt against the source title/content before writing.
-4. Entities are normalized per user. Facts and relationships are upserted idempotently with source references, timestamps and confidence.
-5. Facts begin in the `candidate` state. A person must explicitly accept or reject them.
-6. The deterministic prioritiser calculates transparent attention signals from due date, declared impact and evidence confidence.
-7. Retrieval searches source records and facts; the underlying RLS policies enforce the current user's boundary.
+### 1. Context Engine
 
-The Context Engine accepts structured extraction candidates. A live LLM extraction provider is not connected yet. This keeps the model replaceable and prevents generated output from being mistaken for verified data.
+- Ingests a normalized source snapshot with a content hash.
+- Keeps a changed source as a new version, preserving old evidence.
+- Represents people, organisations, projects, opportunities and events as entities.
+- Stores facts and relationships with source references, time fields, confidence and evidence excerpts.
+- Rejects facts whose evidence excerpt is absent from the referenced source.
+- Keeps facts in `candidate` state until the owner reviews them.
+- Provides full-text retrieval and deterministic attention scoring.
 
-## Storage modes
+### 2. Project Engine
 
-- `memory`: local development and unit tests only. Data disappears when the process restarts and this mode is refused when `SALSABIL_ENV=production`.
-- `supabase`: uses the authenticated user's JWT and the project's publishable/anon key with PostgREST. It does not use a service-role key.
+- Stores each project's mission, goals, success measures, constraints and state.
+- Links context sources to projects with a user-selected relationship such as requirement, decision or evidence.
+- Manages milestones, work items, owners, priorities, due dates and acceptance criteria.
+- Stores dependency edges, rejects cycles and maintains work-item status history.
+- Stores planning runs with their model ID, input hash, structured draft output and outcome.
+- Supports accepting selected tasks from a completed plan as `proposed` work items. Acceptance is idempotent and preserves dependencies. It does not execute work or contact an external service.
 
-The current migration is a draft and has not been applied to a provisioned Salsabil Supabase project. Local memory storage still requires a valid Supabase Auth token for API routes; use a dedicated development Supabase Auth instance or the test dependency overrides.
+### 3. Action boundary
 
-## API
+- The model can propose a tool and exact structured payload.
+- The action proposal is immutable and has a SHA-256 hash and expiry.
+- Owner approval must match the exact proposal hash.
+- The database checks the approval and hash before an execution record can be created.
+- A provider executor must independently check approval, ownership and idempotency, then record the provider's actual response.
+- No external action executor is enabled in the current branch.
 
-- `POST /v1/context/ingest` — ingest a normalized source with candidate entities, facts and relationships.
-- `GET /v1/context/search?q=...` — Postgres full-text search across source and fact records.
+## Tinker project planning
+
+The optional project planner uses `thinkingmachines/Inkling-2-Small` through Tinker. It uses the Tinker Cookbook's Inkling-specific renderer and an explicit reasoning effort of 0.9.
+
+The planner is disabled by default. It requires `TINKER_PLANNING_ENABLED=true` and a server-side `TINKER_API_KEY`. Project goals and constraints are sent to Tinker when planning is enabled. Linked source excerpts are excluded by default; the owner must set `include_linked_sources=true` for a planning request. When included, at most 20 excerpts are sent, each capped at 2,000 characters.
+
+The model produces a structured plan. The API validates task references and dependency acyclicity before recording it. The plan must be reviewed before any tasks are accepted. No model output is permission to execute an external action.
+
+## Context Engine API
+
+- `POST /v1/context/ingest` — store a normalized source snapshot and candidate facts/relationships.
+- `POST /v1/context/analyze` — optional structured extraction through a configured OpenAI-compatible endpoint.
+- `GET /v1/context/search?q=...` — retrieve sources and facts.
 - `GET /v1/context/overview` — context and attention counts.
-- `PATCH /v1/context/facts/{id}/review` — accept or reject a candidate fact.
+- `PATCH /v1/context/facts/{id}/review` — accept or reject a fact.
 
-## Boundaries
+## Project Engine API
 
-- Browser clients never receive Supabase service-role keys or OAuth tokens.
-- The API validates the user's Supabase token and forwards that same token to PostgREST.
-- Every exposed context table has RLS; grants are explicit and separate from RLS.
-- Composite tenant foreign keys tie each source, fact, entity, relationship and attention row to the same `user_id`.
-- A fact cannot cite text absent from its source excerpt.
-- Duplicate ingestion must preserve user review decisions and dismissed/completed attention states.
-- The source record stores a bounded excerpt, not a full mailbox export.
-- External writes, sending messages and phone calls remain out of scope for this engine.
+- `POST /v1/projects`, `GET /v1/projects`, `GET /v1/projects/{id}`, `PATCH /v1/projects/{id}`.
+- `POST /v1/projects/{id}/sources` and `GET /v1/projects/{id}/sources`.
+- `POST /v1/projects/{id}/plan` — produce and store a draft plan.
+- `GET /v1/projects/{id}/agent-runs` — inspect planning history.
+- `POST /v1/projects/{id}/agent-runs/{run_id}/accept` — accept selected plan tasks as proposed work.
+- Work-item creation, updates and dependency endpoints.
+- Action-proposal creation and owner decisions; no provider execution route is enabled.
 
-## Model boundary
+## Storage and authentication
 
-The model is an extraction and synthesis component, not the context database or permission authority. The Context Engine validates schema, ownership, evidence and review state. A separate deterministic action gateway will be required before any external action is supported.
+- Every user-data API route validates a Supabase access token through Supabase Auth.
+- In Supabase mode the API uses the same user's JWT and the publishable/anon key with PostgREST; it does not use a service-role key.
+- Exposed user tables use explicit grants and RLS. Composite tenant foreign keys tie related rows to the same user.
+- `memory` storage is for local development/tests only, loses data on process restart and is refused in production.
+- Migrations must be applied and verified in a dedicated Salsabil development Supabase project before deployment. No migration in the feature branch has been applied to a live project.
+
+## Model and dataset boundary
+
+The selected training target is `thinkingmachines/Inkling-2-Small` via Tinker LoRA SFT. SalsabilOpsBench is the primary original synthetic corpus. All generated examples start as drafts. Only reviewed examples with source/licence provenance can enter training; rejected examples are excluded and unresolved drafts block split creation. The training script has a no-spend dry-run mode and a local pilot estimate ceiling; that ceiling is not a provider-side hard billing cap.
+
+Private Gmail, calendar, contacts and project records are operational context, not default model-training data. AssistantEval is evaluation-only without written training permission.
+
+## Current limitations
+
+- Gmail, Calendar and GitHub OAuth connectors are not enabled.
+- Public grants/research feeds are not connected.
+- Project planning requires explicit Tinker configuration and has not been exercised against a live Tinker checkpoint.
+- The dashboard has not yet been wired to the new Project Engine endpoints.
+- Supabase migrations require a real development-project test, including RLS tests with two users.
+- There is no external action executor, scheduled briefing worker or telephony integration yet.
