@@ -21,6 +21,7 @@ create table if not exists public.context_sources (
   ) stored,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
+  unique (user_id, id),
   unique (user_id, provider, external_id)
 );
 
@@ -35,14 +36,15 @@ create table if not exists public.context_entities (
   description text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
+  unique (user_id, id),
   unique (user_id, entity_type, normalized_name)
 );
 
 create table if not exists public.context_facts (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  source_id uuid not null references public.context_sources(id) on delete cascade,
-  entity_id uuid references public.context_entities(id) on delete set null,
+  source_id uuid not null,
+  entity_id uuid,
   fingerprint text not null check (char_length(fingerprint) = 64),
   fact_type text not null check (fact_type in (
     'deadline', 'commitment', 'task', 'preference', 'project_update',
@@ -67,15 +69,20 @@ create table if not exists public.context_facts (
   ) stored,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique (user_id, source_id, fingerprint)
+  unique (user_id, id),
+  unique (user_id, source_id, fingerprint),
+  foreign key (user_id, source_id)
+    references public.context_sources(user_id, id) on delete cascade,
+  foreign key (user_id, entity_id)
+    references public.context_entities(user_id, id) on delete set null (entity_id)
 );
 
 create table if not exists public.context_relationships (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  source_id uuid not null references public.context_sources(id) on delete cascade,
-  from_entity_id uuid not null references public.context_entities(id) on delete cascade,
-  to_entity_id uuid not null references public.context_entities(id) on delete cascade,
+  source_id uuid not null,
+  from_entity_id uuid not null,
+  to_entity_id uuid not null,
   relationship_type text not null check (char_length(relationship_type) between 1 and 120),
   confidence numeric(4,3) not null default 0.5 check (confidence >= 0 and confidence <= 1),
   evidence_excerpt text not null check (char_length(evidence_excerpt) between 1 and 1000),
@@ -83,13 +90,19 @@ create table if not exists public.context_relationships (
   valid_until timestamptz,
   created_at timestamptz not null default now(),
   unique (user_id, source_id, from_entity_id, to_entity_id, relationship_type),
+  foreign key (user_id, source_id)
+    references public.context_sources(user_id, id) on delete cascade,
+  foreign key (user_id, from_entity_id)
+    references public.context_entities(user_id, id) on delete cascade,
+  foreign key (user_id, to_entity_id)
+    references public.context_entities(user_id, id) on delete cascade,
   check (from_entity_id <> to_entity_id)
 );
 
 create table if not exists public.attention_items (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  fact_id uuid not null references public.context_facts(id) on delete cascade,
+  fact_id uuid not null,
   title text not null check (char_length(title) between 1 and 500),
   due_at timestamptz,
   impact smallint not null default 3 check (impact between 1 and 5),
@@ -100,13 +113,15 @@ create table if not exists public.attention_items (
     check (status in ('open', 'acknowledged', 'completed', 'dismissed')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique (user_id, fact_id)
+  unique (user_id, fact_id),
+  foreign key (user_id, fact_id)
+    references public.context_facts(user_id, id) on delete cascade
 );
 
 create table if not exists public.context_ingest_runs (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  source_id uuid references public.context_sources(id) on delete set null,
+  source_id uuid,
   provider text not null,
   status text not null default 'completed'
     check (status in ('queued', 'running', 'completed', 'failed')),
@@ -114,7 +129,9 @@ create table if not exists public.context_ingest_runs (
   relationships_created integer not null default 0 check (relationships_created >= 0),
   error_code text,
   created_at timestamptz not null default now(),
-  completed_at timestamptz
+  completed_at timestamptz,
+  foreign key (user_id, source_id)
+    references public.context_sources(user_id, id) on delete set null (source_id)
 );
 
 create index if not exists context_sources_user_time_idx
@@ -181,6 +198,10 @@ create policy "owners view their ingest runs" on public.context_ingest_runs
   for select to authenticated
   using (user_id = (select auth.uid()));
 
+create policy "owners create their ingest runs" on public.context_ingest_runs
+  for insert to authenticated
+  with check (user_id = (select auth.uid()));
+
 grant select, insert, update, delete on table
   public.context_sources,
   public.context_entities,
@@ -188,7 +209,7 @@ grant select, insert, update, delete on table
   public.context_relationships,
   public.attention_items
 to authenticated;
-grant select on public.context_ingest_runs to authenticated;
+grant select, insert on public.context_ingest_runs to authenticated;
 
 grant all on table
   public.context_sources,
