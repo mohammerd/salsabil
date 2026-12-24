@@ -37,16 +37,37 @@ def main() -> None:
     ):
         raise SystemExit("Use train 50–90%, validation 5–25%, and leave at least 5% for test.")
 
-    records = load_jsonl(args.input, require_reviewed=True)
+    all_records = load_jsonl(args.input, require_reviewed=False)
+    draft_records = [
+        row for row in all_records if row["review"]["status"] == "draft"
+    ]
+    if draft_records:
+        sample_ids = ", ".join(row["id"] for row in draft_records[:5])
+        raise SystemExit(
+            f"{len(draft_records)} records are still drafts. Resolve every review decision "
+            f"before splitting. Example IDs: {sample_ids}"
+        )
+
+    rejected_count = sum(row["review"]["status"] == "rejected" for row in all_records)
+    records = [row for row in all_records if row["review"]["status"] == "reviewed"]
+    if not records:
+        raise SystemExit("No reviewed records remain after excluding rejected examples.")
+
+    for row in records:
+        review = row["review"]
+        if review["reviewer_count"] < 1 or not review.get("reviewer_refs") or not review.get("reviewed_at"):
+            raise SystemExit(
+                f"Reviewed record {row['id']} is missing reviewer reference or timestamp."
+            )
+        if row["provenance"]["origin"] == "synthetic" and "Salsabil" not in row["provenance"]["license_or_consent"]:
+            raise SystemExit(
+                f"Synthetic record {row['id']} is missing the Salsabil dataset licence statement."
+            )
+
     groups_by_task: dict[str, dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))
     for row in records:
         groups_by_task[row["task_type"]][row["scenario_family_id"]].append(row)
 
-    group_ids_by_split: dict[str, set[str]] = {
-        "train": set(),
-        "validation": set(),
-        "test": set(),
-    }
     split_rows: dict[str, list[dict]] = {
         "train": [],
         "validation": [],
@@ -73,7 +94,6 @@ def main() -> None:
             "test": group_ids[train_count + validation_count:],
         }
         for split_name, selected_groups in assignments.items():
-            group_ids_by_split[split_name].update(selected_groups)
             for group_id in selected_groups:
                 split_rows[split_name].extend(groups[group_id])
 
@@ -94,6 +114,9 @@ def main() -> None:
         "dataset": "SalsabilBench / SalsabilOpsBench",
         "source": str(args.input),
         "source_sha256": sha256(args.input),
+        "input_records": len(all_records),
+        "reviewed_records": len(records),
+        "rejected_records_excluded": rejected_count,
         "seed": args.seed,
         "ratios_requested": {
             "train": args.train_ratio,
