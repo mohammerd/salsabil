@@ -29,12 +29,15 @@ def ensure_evidence_is_grounded(
 
 
 def fingerprint_fact(payload: dict[str, Any]) -> str:
+    due_at = payload.get("due_at")
+    if due_at:
+        due_at = datetime.fromisoformat(str(due_at)).astimezone(UTC).isoformat()
     parts = [
         str(payload.get("fact_type", "")),
         normalize_name(str(payload.get("subject", ""))),
         normalize_name(str(payload.get("predicate", ""))),
         normalize_name(str(payload.get("object_text") or "")),
-        str(payload.get("due_at") or ""),
+        str(due_at or ""),
     ]
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
@@ -105,15 +108,14 @@ class ContextEngine:
         async def ensure_entity(entity_type: str, name: str, description: str | None = None):
             key = (entity_type, normalize_name(name))
             if key not in entity_refs:
-                entity_refs[key] = await self.store.upsert_entity(
-                    user_id,
-                    {
-                        "entity_type": entity_type,
-                        "canonical_name": name.strip(),
-                        "normalized_name": key[1],
-                        "description": description,
-                    },
-                )
+                entity_payload = {
+                    "entity_type": entity_type,
+                    "canonical_name": name.strip(),
+                    "normalized_name": key[1],
+                }
+                if description:
+                    entity_payload["description"] = description
+                entity_refs[key] = await self.store.upsert_entity(user_id, entity_payload)
             return entity_refs[key]
 
         for entity in request.entities:
