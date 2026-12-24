@@ -35,6 +35,7 @@ class TinkerProjectPlanner:
         model_id: str,
         checkpoint_path: str | None = None,
         effort: float = 0.9,
+        max_tokens: int = 8192,
     ) -> None:
         if not api_key.strip():
             raise PlannerUnavailable("Tinker API key is not configured.")
@@ -44,6 +45,9 @@ class TinkerProjectPlanner:
         self.model_id = model_id
         self.checkpoint_path = checkpoint_path
         self.effort = effort
+        if not 256 <= max_tokens <= 32768:
+            raise ValueError("Tinker plan max_tokens must be between 256 and 32768.")
+        self.max_tokens = max_tokens
 
     async def plan(
         self,
@@ -132,7 +136,7 @@ class TinkerProjectPlanner:
                 prompt=prompt,
                 num_samples=1,
                 sampling_params=tinker.SamplingParams(
-                    max_tokens=max_tokens,
+                    max_tokens=min(max_tokens, self.max_tokens),
                     temperature=1.0,
                     stop=renderer.get_stop_sequences(),
                 ),
