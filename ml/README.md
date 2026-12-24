@@ -1,25 +1,26 @@
 # Salsabil Intelligence Lab
 
-This directory contains offline model research assets. It is deliberately separate from the production API and dashboard.
+The ML workspace builds **SalsabilBench**, including **SalsabilOpsBench** for project planning and execution. It is separate from the production API and dashboard.
 
-## First deliverable
+## What is here
 
-Build **SalsabilBench**, a versioned benchmark for personal-intelligence tasks. Run candidate models against the exact same cases before deciding what to fine-tune.
+- `schemas/`: versioned JSON schema for task and review records.
+- `datasets/`: licence-aware manifest, synthetic corpus generation and review/split workflow.
+- `evals/`: draft smoke fixtures, scoring definitions and external benchmark notes.
+- `scripts/`: corpus generator, review queue tools, leakage-safe split builder, validator, scorer and Tinker runner.
+- `training/`: Inkling 2 Small training and release procedure.
+- `reports/`: experiment metadata and evaluation results (no private user content).
 
-## Directory contract
+## Primary model
 
-- `schemas/`: versioned JSON schemas for training/evaluation examples and model outputs.
-- `datasets/`: dataset manifests and instructions. Do not commit private user data.
-- `evals/`: synthetic benchmark scenarios, frozen split manifests and score definitions.
-- `training/`: isolated experiment configs and scripts (not production dependencies).
-- `reports/`: experiment metadata and results, excluding private prompts or user content.
+`thinkingmachines/Inkling-2-Small` via Tinker, using LoRA SFT on the 64K training configuration. It is a 594B total / 17B active MoE model. Use the Inkling-specific `tml_v0` renderer and tokenizer, effort 0.9, and Tinker's model-specific `get_lr()` guidance.
 
-## Data rules
+## Data policy
 
-Every record must include a stable ID, task type, data origin, source/licence or consent status, schema version and review status. Keep raw personal messages out of the repository. Never commit credentials or model API keys.
+The generated SalsabilOpsBench examples are original synthetic drafts. They are not training-ready until a human reviewer records a decision, reviewer reference and timestamp. The data pipeline enforces this. AssistantEval remains external-evaluation-only unless its maintainers grant written permission for training. Private account data is not automatically training data.
 
 ## Training
 
-The first large-model experiment is Gemma 4 31B IT with a guarded TRL SFTTrainer + PEFT QLoRA recipe. Qwen3.8-27B is the comparison candidate. DPO is a later experiment that requires reviewed preference pairs. See [model selection](../docs/model-selection.md), [model development](../docs/model-development.md), and [dataset sourcing](data-sources.md).
+Install `ml/requirements-tinker.txt` in an isolated environment, generate/review/split the dataset, then run `ml/scripts/train_tinker_sft.py`. The script defaults to a no-spend dry run. Paid runs require `--execute`, `TINKER_API_KEY` and an estimated-cost cap. The first pilot cap is USD 50. No training run is started by CI.
 
-No model is trained or released by this scaffold. Fine-tuning begins only after the benchmark and data review gates pass.
+See [model selection](../docs/model-selection.md), [model development](../docs/model-development.md), [dataset sourcing](data-sources.md) and [training instructions](training/README.md).
