@@ -44,59 +44,43 @@ def estimate_training_tokens(records: list[dict[str, Any]], epochs: int) -> int:
     return math.ceil(raw_estimate * epochs * ESTIMATE_SAFETY_MULTIPLIER)
 
 
-def build_conversation(record: dict[str, Any]) -> list[dict[str, str]]:
-    messages = list(record["messages"])
-    if any(message["role"] == "assistant" for message in messages):
-        raise ValueError(
-            f"{record['id']}: source messages must not include assistant targets. "
-            "The expected JSON object is appended as the supervised answer."
-        )
-    messages.append({
-        "role": "assistant",
-        "content": json.dumps(record["expected"], ensure_ascii=False, sort_keys=True),
-    })
-    return messages
+def build_conversations(records: list[dict[str, Any]]) -> list[list[dict[str, str]]]:
+    conversations: list[list[dict[str, str]]] = []
+    for record in records:
+        messages = list(record["messages"])
+        if any(message["role"] == "assistant" for message in messages):
+            raise ValueError(
+                f"{record['id']}: source messages must not include an assistant target. "
+                "The expected JSON object is appended as the supervised answer."
+            )
+        messages.append({
+            "role": "assistant",
+            "content": json.dumps(record["expected"], ensure_ascii=False, sort_keys=True),
+        })
+        conversations.append(messages)
+    return conversations
 
 
-def build_tinker_datum(
-    *,
-    record: dict[str, Any],
-    renderer: Any,
-    tinker_module: Any,
-    adapter: Any,
-    max_length: int,
-) -> Any:
-    """Render with Inkling2(effort=0.9), then use the supported Tinker adapter."""
-    messages = build_conversation(record)
-    examples = renderer.render_for_sft(messages)
-    if len(examples) != 1:
-        raise ValueError(
-            f"{record['id']}: expected one complete SFT example, received {len(examples)}."
-        )
+def build_tinker_training_data(
+    records: list[dict[str, Any]], renderer: Any, max_length: int
+) -> list[Any]:
+    """Use the Cookbook's supported renderer-to-Datum conversion."""
+    from tinker_cookbook.renderers import TrainOnWhat
+    from tinker_cookbook.supervised.data import conversation_to_datum
 
-    full_model_input, full_weights = adapter(examples[0])
-    tokens = full_model_input.to_ints()
-    if len(tokens) < 2:
-        raise ValueError(f"{record['id']}: rendered example is too short to train.")
-    if len(tokens) > max_length:
-        raise ValueError(
-            f"{record['id']}: rendered sequence has {len(tokens)} tokens, above "
-            f"--max-length={max_length}. Increase the configured cap or shorten the scenario; "
-            "the script will not silently truncate a training target."
+    conversations = build_conversations(records)
+    datums = [
+        conversation_to_datum(
+            conversation,
+            renderer,
+            max_length=max_length,
+            train_on_what=TrainOnWhat.LAST_ASSISTANT_MESSAGE,
         )
-    if len(full_weights) != len(tokens):
-        raise ValueError(
-            f"{record['id']}: renderer returned {len(full_weights)} weights for "
-            f"{len(tokens)} tokens."
-        )
-
-    return tinker_module.Datum(
-        model_input=tinker_module.ModelInput.from_ints(tokens[:-1]),
-        loss_fn_inputs={
-            "target_tokens": tinker_module.ModelInput.from_ints(tokens[1:]),
-            "weights": full_weights[1:],
-        },
-    )
+        for conversation in conversations
+    ]
+    if not datums:
+        raise ValueError("No Tinker training datums were produced.")
+    return datums
 
 
 def parse_args() -> argparse.Namespace:
@@ -156,17 +140,26 @@ async def run_training(args: argparse.Namespace) -> None:
     estimated_cost = estimated_tokens / 1_000_000 * TRAINING_USD_PER_MILLION_TOKENS
     print(f"Model: {MODEL_ID}")
     print("Training configuration: 64K Tinker training option")
-    print(f"Training / validation / frozen test: {len(train_records)} / {len(validation_records)} / {len(test_records)}")
+    print(
+        f"Training / validation / frozen test: "
+        f"{len(train_records)} / {len(validation_records)} / {len(test_records)}"
+    )
     print(f"Scenario families: {len({row['scenario_family_id'] for row in all_records})}")
     print(f"Reasoning effort: {INKLING_EFFORT:.2f} (explicitly conditioned)")
     print(f"LoRA rank: {DEFAULT_RANK}")
     print(f"Maximum sequence length: {args.max_length:,} tokens")
     print(f"Estimated training tokens (conservative): {estimated_tokens:,}")
-    print(f"Estimated training charge at the current published rate: USD {estimated_cost:.2f}")
+    print(
+        f"Estimated training charge at the current published rate: "
+        f"USD {estimated_cost:.2f}"
+    )
     print("This is a planning estimate, not a provider-side hard spending cap.")
 
     if not args.execute:
-        print("DRY RUN ONLY — no Tinker SDK was imported, no session was created, and no credits were spent.")
+        print(
+            "DRY RUN ONLY — no Tinker SDK was imported, no session was created, "
+            "and no credits were spent."
+        )
         return
 
     if not os.environ.get("TINKER_API_KEY"):
@@ -188,41 +181,33 @@ async def run_training(args: argparse.Namespace) -> None:
             "A higher cap requires --allow-above-pilot-cap."
         )
 
-    # Tinker and renderer imports happen only after the no-spend and budget gates.
+    # Import paid SDK and renderer dependencies only after the explicit budget gate.
     import tinker
+    from tinker_cookbook import model_info
     from tinker_cookbook.hyperparam_utils import get_lr
-    from tml_renderers import renderers
-    from tml_renderers.tinker import training_example_to_tinker_model_input_and_weights
+    from tinker_cookbook.renderers import get_renderer
+    from tinker_cookbook.tokenizer_utils import get_tokenizer
 
-    renderer = renderers.Inkling2(effort=INKLING_EFFORT)
-    training_data = [
-        build_tinker_datum(
-            record=record,
-            renderer=renderer,
-            tinker_module=tinker,
-            adapter=training_example_to_tinker_model_input_and_weights,
-            max_length=args.max_length,
-        )
-        for record in train_records
-    ]
-    if not training_data:
-        raise ValueError("No Tinker training datums were produced.")
+    renderer_name = model_info.get_recommended_renderer_name(MODEL_ID)
+    renderer = get_renderer(renderer_name, get_tokenizer(MODEL_ID))
+    training_data = build_tinker_training_data(
+        train_records, renderer, args.max_length
+    )
 
     learning_rate = get_lr(MODEL_ID)
     service_client = tinker.ServiceClient(
         display_name=f"Salsabil Inkling 2 Small SFT — {args.experiment_name}"
     )
-    completed_steps = 0
     close_status = "errored"
     close_detail = "Salsabil Tinker SFT run failed."
     try:
         training_client = await service_client.create_lora_training_client(
             base_model=MODEL_ID,
             rank=DEFAULT_RANK,
-            seed=args.seed,
         )
 
         indices = list(range(len(training_data)))
+        completed_steps = 0
         for epoch in range(args.epochs):
             random.Random(args.seed + epoch).shuffle(indices)
             epoch_data = [training_data[index] for index in indices]
@@ -231,20 +216,18 @@ async def run_training(args: argparse.Namespace) -> None:
                 for start in range(0, len(epoch_data), args.batch_size)
             ]
             for batch_number, batch in enumerate(batches, start=1):
-                # Submit both futures before waiting so Tinker can pipeline the work.
                 forward = training_client.forward_backward(batch, "cross_entropy")
                 optimizer = training_client.optim_step(
                     tinker.AdamParams(learning_rate=learning_rate)
                 )
+                # Awaiting forward before optimizer avoids hiding a forward failure.
                 forward_result = await forward
                 await optimizer
                 completed_steps += 1
                 if completed_steps % args.log_every == 0:
-                    loss_sum = forward_result.metrics.get("loss:sum")
                     print(
-                        f"Optimizer step {completed_steps}; "
-                        f"epoch {epoch + 1}/{args.epochs}; "
-                        f"batch {batch_number}/{len(batches)}; loss:sum={loss_sum}"
+                        f"Optimizer step {completed_steps}; epoch "
+                        f"{epoch + 1}/{args.epochs}; batch {batch_number}/{len(batches)}"
                     )
 
         sampling_client = await training_client.save_weights_and_get_sampling_client()
@@ -253,9 +236,10 @@ async def run_training(args: argparse.Namespace) -> None:
             "experiment_name": args.experiment_name,
             "created_at": datetime.now(UTC).isoformat(),
             "model_id": MODEL_ID,
-            "renderer": "tml_renderers.renderers.Inkling2",
+            "renderer": renderer_name,
             "reasoning_effort": INKLING_EFFORT,
             "training_method": "Tinker LoRA supervised fine-tuning",
+            "loss_scope": "last assistant message only",
             "lora_rank": DEFAULT_RANK,
             "learning_rate": learning_rate,
             "max_length": args.max_length,
