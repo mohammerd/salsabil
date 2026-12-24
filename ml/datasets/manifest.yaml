@@ -36,6 +36,18 @@ sources:
     rows_reported_by_card: 62
     use: "voice regression evaluation"
     training_allowed: false
+  - id: "toolbench"
+    uri: "https://github.com/OpenBMB/ToolBench"
+    origin: "public_licensed"
+    license: "Apache-2.0"
+    restrictions: "research-and-education disclaimer; third-party RapidAPI source terms require review"
+    use: "offline tool-use research/evaluation only until commercial reuse review"
+    training_allowed: false
+  - id: "openalex"
+    uri: "https://docs.openalex.org/"
+    origin: "public_metadata"
+    use: "research discovery and entity linking"
+    training_allowed: "only-records-with-verified-reusable-licenses"
   - id: "bfcl"
     uri: "https://huggingface.co/datasets/gorilla-llm/Berkeley-Function-Calling-Leaderboard"
     origin: "public_licensed"
