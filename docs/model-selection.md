@@ -17,7 +17,7 @@ Salsabil's work is structured extraction, temporal updates, evidence grounding, 
 
 - Benchmark both 27B/31B candidates with the same SalsabilBench examples, prompts, tool schemas and inference settings.
 - Start Gemma 4 31B IT with QLoRA SFT only after at least 1,000 reviewed training examples and 100+ reviewed hold-out examples are available.
-- Use 2K sequence length for the initial hardware test; increase context only with measured memory headroom.
+- Use 2K sequence length for the initial hardware test; increase context only with measured memory headroom. For this domain/tool-use task, Google's current guide suggests LoRA rank 32 with alpha 32 or 64.
 - Keep a frozen test split and compare each adapter to its own unmodified base model.
 - Add DPO only after collecting consistent, reviewed chosen/rejected examples.
 - Do not train from private Gmail or calendar data by default.
