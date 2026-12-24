@@ -7,8 +7,9 @@ from fastapi.testclient import TestClient
 
 from salsabil_api.auth import AuthContext, get_auth_context
 from salsabil_api.main import app
-from salsabil_api.project_dependencies import get_project_engine
+from salsabil_api.project_dependencies import get_project_engine, get_project_planner
 from salsabil_api.project_engine import ProjectEngine
+from salsabil_api.project_models import PlanTask, ProjectPlan, WorkItemType, OwnerType
 from salsabil_api.project_store import InMemoryProjectStore
 
 USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -248,3 +249,124 @@ def test_project_update_and_work_item_update_reject_null_status(project_client) 
     )
     assert invalid_project.status_code == 422
     assert invalid_item.status_code == 422
+
+
+
+class FakeProjectPlanner:
+    model_id = "test-inkling-planner"
+
+    async def plan(
+        self,
+        *,
+        project,
+        existing_work,
+        instruction,
+        max_tasks,
+        max_tokens,
+    ) -> ProjectPlan:
+        return ProjectPlan(
+            summary=f"Draft a staged plan for {project['name']}.",
+            milestones=["Confirm scope", "Implement and verify", "Review release evidence"],
+            tasks=[
+                PlanTask(
+                    key="T1",
+                    title="Confirm scope and success criteria",
+                    description="Agree project boundaries and measurable outcomes.",
+                    item_type=WorkItemType.research,
+                    priority=5,
+                    owner_type=OwnerType.user,
+                    acceptance_criteria=["Owner approves scope", "Success metric is measurable"],
+                ),
+                PlanTask(
+                    key="T2",
+                    title="Build the smallest complete workflow",
+                    description="Implement one end-to-end project workflow.",
+                    item_type=WorkItemType.task,
+                    priority=4,
+                    owner_type=OwnerType.salsabil,
+                    acceptance_criteria=["Automated checks pass", "Evidence is recorded"],
+                    depends_on=["T1"],
+                ),
+            ],
+            risks=["Delivery dates are not confirmed."],
+            assumptions=["No unlisted resources are assumed."],
+            open_questions=["Who approves the initial scope?"],
+        )
+
+
+def test_project_planning_saves_draft_agent_run_without_creating_work_items(
+    project_client,
+) -> None:
+    client, store, _ = project_client
+
+    async def fake_planner() -> FakeProjectPlanner:
+        return FakeProjectPlanner()
+
+    app.dependency_overrides[get_project_planner] = fake_planner
+    try:
+        project = client.post("/v1/projects", json=project_payload()).json()
+        response = client.post(
+            f"/v1/projects/{project['id']}/plan",
+            json={
+                "instruction": "Focus on a small first release and include acceptance criteria.",
+                "max_tasks": 10,
+                "include_existing_work": True,
+            },
+        )
+        assert response.status_code == 201
+        body = response.json()
+        assert body["task_status"] == "proposed_only"
+        assert body["external_actions_executed"] is False
+        assert len(body["plan"]["tasks"]) == 2
+        assert body["plan"]["tasks"][1]["depends_on"] == ["T1"]
+        assert body["run"]["status"] == "completed"
+        assert body["run"]["model_id"] == "test-inkling-planner"
+        assert store.work_items == {}
+
+        history = client.get(f"/v1/projects/{project['id']}/agent-runs")
+        assert history.status_code == 200
+        assert len(history.json()["runs"]) == 1
+    finally:
+        app.dependency_overrides.pop(get_project_planner, None)
+
+
+def test_project_plan_model_rejects_dependency_cycles() -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="dependency cycle"):
+        ProjectPlan.model_validate({
+            "summary": "This plan contains a cycle between its tasks.",
+            "milestones": ["Complete tasks"],
+            "tasks": [
+                {
+                    "key": "T1",
+                    "title": "First task",
+                    "acceptance_criteria": ["First task is complete"],
+                    "depends_on": ["T2"],
+                },
+                {
+                    "key": "T2",
+                    "title": "Second task",
+                    "acceptance_criteria": ["Second task is complete"],
+                    "depends_on": ["T1"],
+                },
+            ],
+        })
+
+
+def test_project_plan_model_rejects_unknown_dependency_keys() -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="unknown dependencies"):
+        ProjectPlan.model_validate({
+            "summary": "This plan references an unknown task.",
+            "milestones": ["Complete tasks"],
+            "tasks": [
+                {
+                    "key": "T1",
+                    "title": "First task",
+                    "acceptance_criteria": ["First task is complete"],
+                    "depends_on": ["T9"],
+                }
+            ],
+        })
