@@ -1,0 +1,44 @@
+schema_version: "1.0"
+dataset_name: "SalsabilBench"
+status: "bootstrap"
+training_ready: false
+description: >
+  Evidence-grounded personal-intelligence benchmark for source triage, deadlines,
+  opportunities, project updates, memory consent and approved tool use.
+splits:
+  train:
+    path: "train.jsonl"
+    minimum_reviewed_examples: 1000
+  validation:
+    path: "validation.jsonl"
+    minimum_reviewed_examples: 100
+  test:
+    path: "test.jsonl"
+    minimum_reviewed_examples: 100
+sources:
+  - id: "synthetic-seed"
+    uri: "../evals/fixtures/seed_cases.jsonl"
+    origin: "synthetic"
+    license: "CC-BY-4.0"
+    use: "schema and pipeline smoke tests only"
+    training_allowed: false
+  - id: "assistanteval"
+    uri: "https://github.com/ORO-AI/assistanteval"
+    origin: "public_licensed"
+    code_license: "Apache-2.0"
+    task_license: "CC-BY-4.0"
+    use: "benchmark adaptation with attribution"
+    training_allowed: "review-per-task-and-preserve-CC-BY-4.0"
+  - id: "assistant-bench"
+    uri: "https://huggingface.co/datasets/arcada-labs/assistant-bench"
+    origin: "public_licensed"
+    license: "MIT"
+    use: "voice regression evaluation"
+    training_allowed: "review-per-record"
+  - id: "enron-email"
+    uri: "https://huggingface.co/datasets/LLM-PBE/enron-email"
+    origin: "public_licensed"
+    hosting_card_license: "Apache-2.0"
+    underlying_corpus_status: "rights-and-privacy-review-required"
+    use: "excluded pending review"
+    training_allowed: false
