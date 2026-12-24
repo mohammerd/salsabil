@@ -5,56 +5,76 @@
 - [x] Establish product scope and safety boundaries
 - [x] Create a responsive dashboard with clear setup states
 - [x] Add API health and capability-status endpoints
-- [x] Draft user-owned Supabase tables and RLS policies
-- [x] Add frontend/API CI
+- [x] Draft user-owned Supabase schema and RLS policies
+- [x] Add frontend/API/ML-data CI
 
-## Milestone 1 — Identity and secure workspace
+## Milestone 1 — Context Engine v1
 
-- [ ] Supabase Auth with email verification and recovery
+- [x] Normalized source, entity, fact and relationship models
+- [x] Tenant-scoped schema with RLS and composite owner foreign keys
+- [x] Idempotent ingestion and deterministic attention scoring
+- [x] Source-grounded evidence validation
+- [x] Full-text retrieval and context overview API
+- [x] Explicit accept/reject review for candidate facts
+- [ ] Run SQL migration against a dedicated development Supabase project
+- [ ] Verify RLS with two real test users and run Supabase security advisors
+- [ ] Add integration tests against Postgres/PostgREST
+
+## Milestone 2 — Identity and secure workspace
+
+- [ ] Dedicated Salsabil Supabase project
+- [ ] Supabase Auth for the web dashboard, email verification and recovery
+- [ ] Authenticated browser-to-API session flow
 - [ ] User profile and timezone preferences
-- [ ] Authenticated API sessions and ownership checks
-- [ ] Review RLS policies and run Supabase security advisors
-- [ ] Deploy a dedicated Salsabil Supabase project and Vercel app
+- [ ] Deploy a protected Vercel preview and API service
 
-## Milestone 2 — Read-only sources
+## Milestone 3 — Source connectors
 
-- [ ] Google OAuth with Gmail read-only scope
-- [ ] Google Calendar read-only scope
-- [ ] GitHub OAuth with selected repository permissions
+- [ ] Gmail read-only OAuth connector
+- [ ] Google Calendar read-only OAuth connector
+- [ ] GitHub selected-repository connector
+- [ ] Public research and opportunity feed adapters (Crossref, UKRI GTR, EU Funding & Tenders, Grants.gov, selected Nigerian public call pages)
 - [ ] Encrypted token storage and revocation
-- [ ] Connection health and permission review UI
+- [ ] Connection health and scope-review UI
 
-## Milestone 3 — Personal intelligence
+## Milestone 4 — Extraction and personal intelligence
 
-- [ ] Normalize messages, events and repository activity
-- [ ] Extract candidate deadlines and opportunities with source references
-- [ ] Rank items with transparent reasons and user controls
-- [ ] Deduplicate and support corrections/dismissals
-- [ ] Add activity and provenance trail
+- [ ] Model-agnostic structured extraction interface
+- [ ] Baseline extraction adapter and confidence calibration
+- [ ] Temporal conflict resolution and source updates
+- [ ] Entity merging and project relationship views
+- [ ] Priority ranking with explanations and user controls
+- [ ] Provenance and correction trail
 
-## Milestone 4 — Briefings
+## Milestone 5 — SalsabilBench and model research
 
-- [ ] Morning and evening briefing generation
-- [ ] Africa/Lagos timezone-aware schedules
-- [ ] Quiet hours, retries and idempotency
-- [ ] Preview before external notification channels
+- [x] Benchmark schema and source registry
+- [x] Synthetic draft scenarios for pipeline validation
+- [x] Dataset validator and prediction scorer
+- [x] Gemma 4 31B IT QLoRA experiment scaffold
+- [ ] 100–200 reviewed evaluation scenarios
+- [ ] Baseline comparison: Gemma 4 31B IT vs Qwen3.8-27B
+- [ ] 1,000+ reviewed training examples and 100+ evaluation examples
+- [ ] Hardware-specific QLoRA dry run
+- [ ] Held-out adapter evaluation and regression report
+- [ ] Release adapter only after measurable improvement and safety review
 
-## Milestone 5 — Voice
+## Milestone 6 — Briefings and voice
 
-- [ ] Evaluate Pipecat and Nigerian outbound telephony providers
-- [ ] Validate number support, local requirements and actual per-minute cost
-- [ ] Add explicit self-call allowlist and spending limits
-- [ ] Test voice quality, interruption handling and recording policy
-- [ ] Enable owner-only urgent calls behind explicit opt-in
+- [ ] Morning/evening briefing generation
+- [ ] Africa/Lagos timezone-aware schedules, retries and quiet hours
+- [ ] Pipecat voice integration
+- [ ] Verify Nigerian outbound phone-provider support and costs
+- [ ] Owner-only test calls with allowlist, caps and kill switch
 
-## Milestone 6 — Approved actions
+## Milestone 7 — Approved actions
 
-- [ ] Approval queue with action previews and expiry
+- [ ] Approval queue with exact action previews and expiry
 - [ ] Email/calendar write scopes only when justified
 - [ ] Re-check permissions at execution time
 - [ ] Idempotency keys and post-action verification
-- [ ] Audit logs for approval, execution and result
+- [ ] Audit logs for approval, execution and actual result
 
 ## Release standard
 
-A milestone is complete only when automated tests pass, security implications are reviewed, limitations are documented and CI is green. A UI placeholder is not evidence that a backend capability exists.
+A milestone is complete only when automated checks pass, database/security implications are reviewed, limitations are documented and CI is green. A UI placeholder or a model-generated response is not evidence that a production capability exists.
