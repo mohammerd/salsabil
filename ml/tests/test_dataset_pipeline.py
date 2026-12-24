@@ -32,12 +32,12 @@ def test_generate_review_and_split_pipeline(tmp_path: Path) -> None:
     draft_path = tmp_path / "salsabilops.drafts.jsonl"
     run_script(
         "generate_synthetic_corpus.py",
-        "--examples-per-family", "2",
+        "--examples-per-family", "3",
         "--output", str(draft_path),
     )
 
     drafts = read_jsonl(draft_path)
-    assert len(drafts) == 30
+    assert len(drafts) == 45
     assert len({row["task_type"] for row in drafts}) == 15
     assert all(row["review"]["status"] == "draft" for row in drafts)
     assert all(row["provenance"]["origin"] == "synthetic" for row in drafts)
@@ -54,7 +54,7 @@ def test_generate_review_and_split_pipeline(tmp_path: Path) -> None:
         rows = list(reader)
         fields = reader.fieldnames or []
 
-    assert len(rows) == 30
+    assert len(rows) == 45
     assert "reviewer_ref" in fields
     for index, row in enumerate(rows):
         row["decision"] = "reviewed"
@@ -75,7 +75,7 @@ def test_generate_review_and_split_pipeline(tmp_path: Path) -> None:
     )
 
     reviewed = read_jsonl(reviewed_path)
-    assert len(reviewed) == 30
+    assert len(reviewed) == 45
     assert all(row["review"]["status"] == "reviewed" for row in reviewed)
     assert all(row["review"]["reviewer_count"] == 1 for row in reviewed)
     assert all(row["review"]["reviewer_refs"] for row in reviewed)
