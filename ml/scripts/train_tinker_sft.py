@@ -24,6 +24,9 @@ DEFAULT_PILOT_CAP_USD = 50.00
 DEFAULT_MAX_LENGTH = 8192
 DEFAULT_BATCH_SIZE = 4
 DEFAULT_RANK = 32
+MIN_TRAIN_EXAMPLES = 1000
+MIN_VALIDATION_EXAMPLES = 100
+MIN_TEST_EXAMPLES = 100
 
 
 def file_sha256(path: Path) -> str:
@@ -129,6 +132,22 @@ async def run_training(args: argparse.Namespace) -> None:
     test_records = load_jsonl(args.test_file, require_reviewed=True)
     assert_disjoint_scenario_groups(train_records, validation_records, test_records)
 
+    if len(train_records) < MIN_TRAIN_EXAMPLES:
+        raise ValueError(
+            f"Inkling SFT requires at least {MIN_TRAIN_EXAMPLES} reviewed training examples; "
+            f"received {len(train_records)}."
+        )
+    if len(validation_records) < MIN_VALIDATION_EXAMPLES:
+        raise ValueError(
+            f"Inkling SFT requires at least {MIN_VALIDATION_EXAMPLES} reviewed validation examples; "
+            f"received {len(validation_records)}."
+        )
+    if len(test_records) < MIN_TEST_EXAMPLES:
+        raise ValueError(
+            f"Inkling SFT requires at least {MIN_TEST_EXAMPLES} frozen reviewed test examples; "
+            f"received {len(test_records)}."
+        )
+
     all_records = train_records + validation_records + test_records
     all_ids = [record["id"] for record in all_records]
     if len(all_ids) != len(set(all_ids)):
@@ -145,6 +164,10 @@ async def run_training(args: argparse.Namespace) -> None:
     print(f"Scenario families: {len({row['scenario_family_id'] for row in all_records})}")
     print(f"Reasoning effort: {INKLING_EFFORT:.2f} (explicitly conditioned)")
     print(f"LoRA rank: {DEFAULT_RANK}")
+    print(
+        f"Minimum dataset gate: {MIN_TRAIN_EXAMPLES} train / "
+        f"{MIN_VALIDATION_EXAMPLES} validation / {MIN_TEST_EXAMPLES} frozen test"
+    )
     print(f"Maximum sequence length: {args.max_length:,} tokens")
     print(f"Estimated training tokens (conservative): {estimated_tokens:,}")
     print(
