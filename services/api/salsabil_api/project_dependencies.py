@@ -66,6 +66,7 @@ async def get_project_planner() -> ProjectPlanner:
             model_id=settings.tinker_model_id,
             checkpoint_path=settings.tinker_checkpoint_path,
             effort=settings.tinker_reasoning_effort,
+            max_tokens=settings.tinker_plan_max_tokens,
         )
     except (ValueError, PlannerUnavailable) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
