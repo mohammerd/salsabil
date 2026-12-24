@@ -1,6 +1,6 @@
 # Salsabil
 
-**Salsabil is an open-source, privacy-first personal AI chief of staff.** It is being built to help people stay ahead of important email, opportunities, research, school deadlines and project activity, with voice briefings planned for a later milestone.
+**Salsabil is an open-source, privacy-first personal intelligence platform.** It connects fragmented information across email, calendars, research, opportunities and work tools into an evidence-linked picture of what matters, what is changing and what deserves attention next. Conversation and voice are interfaces; the persistent intelligence system is the product.
 
 The current dashboard is a foundation build. It does not read personal accounts, schedule briefings or place phone calls. Product status must always reflect real implementation state.
 
