@@ -10,6 +10,7 @@ from salsabil_api.project_models import (
     ActionDecisionCreate,
     ActionProposalCreate,
     DependencyCreate,
+    PlanAcceptanceRequest,
     ProjectCreate,
     ProjectPlanRequest,
     ProjectUpdate,
@@ -95,6 +96,29 @@ async def list_agent_runs(
         return {"runs": runs}
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post(
+    "/v1/projects/{project_id}/agent-runs/{run_id}/accept",
+    status_code=status.HTTP_201_CREATED,
+)
+async def accept_project_plan(
+    project_id: str,
+    run_id: str,
+    request: PlanAcceptanceRequest,
+    auth: AuthContext = Depends(get_auth_context),
+    engine: ProjectEngine = Depends(get_project_engine),
+):
+    try:
+        return await engine.accept_project_plan(
+            auth.user_id, project_id, run_id, request
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
