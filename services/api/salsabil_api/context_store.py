@@ -100,6 +100,27 @@ class SupabaseContextStore:
         )
 
     async def upsert_fact(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        existing = await self._request(
+            "GET",
+            "context_facts",
+            params={
+                "select": "review_status,reviewed_by_user",
+                "user_id": f"eq.{user_id}",
+                "source_id": f"eq.{payload['source_id']}",
+                "fingerprint": f"eq.{payload['fingerprint']}",
+                "limit": "1",
+            },
+        )
+        if (
+            isinstance(existing, list)
+            and existing
+            and existing[0].get("reviewed_by_user") is True
+        ):
+            payload = {
+                **payload,
+                "review_status": existing[0]["review_status"],
+                "reviewed_by_user": True,
+            }
         return await self._upsert(
             "context_facts",
             "user_id,source_id,fingerprint",
@@ -114,6 +135,18 @@ class SupabaseContextStore:
         )
 
     async def upsert_attention_item(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        existing = await self._request(
+            "GET",
+            "attention_items",
+            params={
+                "select": "status",
+                "user_id": f"eq.{user_id}",
+                "fact_id": f"eq.{payload['fact_id']}",
+                "limit": "1",
+            },
+        )
+        if isinstance(existing, list) and existing and existing[0].get("status") != "open":
+            payload = {**payload, "status": existing[0]["status"]}
         return await self._upsert(
             "attention_items",
             "user_id,fact_id",
@@ -248,9 +281,16 @@ class InMemoryContextStore:
         )
 
     async def upsert_fact(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        key = (user_id, payload["source_id"], payload["fingerprint"])
+        existing = self.facts.get(key)
+        if existing and existing.get("reviewed_by_user") is True:
+            payload = {
+                **payload,
+                "review_status": existing["review_status"],
+                "reviewed_by_user": True,
+            }
         return await self._upsert(
-            self.facts, (user_id, payload["source_id"], payload["fingerprint"]),
-            {"user_id": user_id, **payload},
+            self.facts, key, {"user_id": user_id, **payload}
         )
 
     async def upsert_relationship(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -264,8 +304,12 @@ class InMemoryContextStore:
         )
 
     async def upsert_attention_item(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        key = (user_id, payload["fact_id"])
+        existing = self.attention.get(key)
+        if existing and existing.get("status") != "open":
+            payload = {**payload, "status": existing["status"]}
         return await self._upsert(
-            self.attention, (user_id, payload["fact_id"]), {"user_id": user_id, **payload}
+            self.attention, key, {"user_id": user_id, **payload}
         )
 
     async def add_ingest_run(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
