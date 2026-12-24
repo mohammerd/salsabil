@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from collections import defaultdict
 from typing import Any, Protocol
 from uuid import uuid4
 
@@ -104,7 +103,7 @@ class SupabaseContextStore:
             "GET",
             "context_facts",
             params={
-                "select": "review_status,reviewed_by_user",
+                "select": "review_status,reviewed_by_user,entity_id",
                 "user_id": f"eq.{user_id}",
                 "source_id": f"eq.{payload['source_id']}",
                 "fingerprint": f"eq.{payload['fingerprint']}",
@@ -121,6 +120,13 @@ class SupabaseContextStore:
                 "review_status": existing[0]["review_status"],
                 "reviewed_by_user": True,
             }
+        if (
+            isinstance(existing, list)
+            and existing
+            and payload.get("entity_id") is None
+            and existing[0].get("entity_id") is not None
+        ):
+            payload = {**payload, "entity_id": existing[0]["entity_id"]}
         return await self._upsert(
             "context_facts",
             "user_id,source_id,fingerprint",
@@ -374,9 +380,14 @@ class InMemoryContextStore:
     async def review_fact(
         self, user_id: str, fact_id: str, review_status: str
     ) -> dict[str, Any] | None:
-        for key, fact in list(self.facts.items()):
-            if key[0] == user_id and fact["id"] == fact_id:
-                updated = {**fact, "review_status": review_status, "reviewed_by_user": True}
-                self.facts[key] = updated
-                return updated.copy()
+        async with self._lock:
+            for key, fact in list(self.facts.items()):
+                if key[0] == user_id and fact["id"] == fact_id:
+                    updated = {
+                        **fact,
+                        "review_status": review_status,
+                        "reviewed_by_user": True,
+                    }
+                    self.facts[key] = updated
+                    return updated.copy()
         return None
