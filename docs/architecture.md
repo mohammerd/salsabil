@@ -9,7 +9,7 @@
 
 ## Context Engine request flow
 
-1. A source connector or manual import submits a normalized source record with bounded content excerpt and source metadata.
+1. A source connector or manual import submits a normalized source version with a bounded content excerpt and metadata. A content hash preserves each changed version instead of overwriting earlier evidence.
 2. The API validates the Supabase bearer token through Supabase Auth. It does not trust user-supplied owner IDs.
 3. The API validates every fact and relationship evidence excerpt against the source title/content before writing.
 4. Entities are normalized per user. Facts and relationships are upserted idempotently with source references, timestamps and confidence.
