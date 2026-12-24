@@ -1,0 +1,5 @@
+# Separate environment for paid Tinker post-training runs.
+# PyTorch >=2.10 and tml-renderers are installed by the supported cookbook dependencies.
+tinker-cookbook>=0.8.0,<1
+jsonschema>=4.25.0,<5
+PyYAML>=6.0.2,<7
