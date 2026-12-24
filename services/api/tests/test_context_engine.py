@@ -361,3 +361,39 @@ def test_reingestion_preserves_entity_description_and_dismissed_attention() -> N
 def test_search_api_rejects_whitespace_query(context_client: TestClient) -> None:
     response = context_client.get("/v1/context/search", params={"q": "   "})
     assert response.status_code == 422
+
+
+def test_source_edits_create_new_versions_and_keep_old_evidence() -> None:
+    store = InMemoryContextStore()
+    engine = ContextEngine(store)
+
+    original_payload = make_payload("provider-item-1")
+    original_request = IngestRequest.model_validate(original_payload)
+    original = asyncio.run(engine.ingest(USER_A, original_request))
+    original_source_id = original["source"]["id"]
+    original_fact = original["facts"][0]
+
+    updated_payload = make_payload("provider-item-1")
+    updated_payload["source"]["content_excerpt"] += (
+        " The review committee will publish results on 2027-05-01."
+    )
+    updated_payload["facts"][0]["evidence_excerpt"] = (
+        "The review committee will publish results on 2027-05-01."
+    )
+    updated_payload["facts"][0]["subject"] = "Review committee results publication"
+    updated = asyncio.run(
+        engine.ingest(USER_A, IngestRequest.model_validate(updated_payload))
+    )
+
+    assert updated["source"]["id"] != original_source_id
+    assert updated["source"]["content_hash"] != original["source"]["content_hash"]
+    assert len(store.sources) == 2
+    assert store.facts[(USER_A, original_source_id, original_fact["fingerprint"])]["source_id"] == original_source_id
+    assert updated["facts"][0]["source_id"] == updated["source"]["id"]
+
+    # Replaying the exact updated source is idempotent.
+    replay = asyncio.run(
+        engine.ingest(USER_A, IngestRequest.model_validate(updated_payload))
+    )
+    assert replay["source"]["id"] == updated["source"]["id"]
+    assert len(store.sources) == 2
