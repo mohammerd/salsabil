@@ -1,38 +1,43 @@
 # Tinker SFT — Inkling 2 Small
 
-The primary Salsabil model experiment is **LoRA supervised fine-tuning of**:
+The selected Salsabil post-training model is:
 
 ```text
 thinkingmachines/Inkling-2-Small
 ```
 
-This is post-training of Thinking Machines Lab's released, instruction-tuned model. It is not training a new 594B model from scratch and it does not update every base-model parameter.
+This is LoRA supervised fine-tuning of Thinking Machines Lab's released model. It is not pretraining a new 594B foundation model and does not update every base-model parameter.
 
-## Model and context
+## Model and training configuration
 
-- 594B total parameters, 17B active parameters per token (Mixture of Experts).
-- Use the exact Tinker model ID above.
-- Start with the 64K training configuration. Tinker lists up to 1M sampling context for the paid 64K training option.
-- Inkling requires the `tml_v0` renderer and its model-specific tokenizer. Never build prompts with raw tokenizer encoding.
-- Use reasoning effort `0.9` consistently in training and evaluation. The model-specific renderer injects the effort-conditioning message; do not write that message manually.
-- Use `tinker_cookbook.hyperparam_utils.get_lr(MODEL_ID)`; do not copy a learning rate from another model.
-- Initial LoRA rank: 32.
+- 594B total parameters, approximately 17B active parameters per token (Mixture of Experts).
+- Tinker 64K training configuration for the first experiment.
+- Current published planning rate: USD 1.50 per million training tokens; verify before every paid run.
+- LoRA rank 32.
+- Use the exact model-specific renderer and tokenizer returned by Tinker Cookbook.
+- Use the same explicit reasoning effort, 0.9, for training and inference/evaluation.
+- Use the model-specific learning-rate helper `get_lr(MODEL_ID)`; never copy a learning rate from another checkpoint.
+- Use Cookbook's `conversation_to_datum(..., TrainOnWhat.LAST_ASSISTANT_MESSAGE)` so only the assistant target is supervised.
+
+The trainer and project planner use the supported Tinker Cookbook renderer path. Do not manually append Inkling's thinking-effort conditioning message or construct token IDs with a generic tokenizer.
 
 ## Data readiness gate
 
-The script accepts only reviewed records. The dataset loader requires:
+The training script accepts only reviewed records. It requires:
 - schema-valid JSONL, unique record IDs and dataset version;
 - `review.status = reviewed`;
 - at least one reviewer reference and a review timestamp;
-- provenance and compatible licence / consent fields;
+- traceable provenance and compatible licence/consent;
 - disjoint `scenario_family_id` values across train, validation and test;
 - no duplicate record IDs across splits.
 
-The synthetic generator creates **drafts**, not approved training examples. It defaults to 1,500 original SalsabilOpsBench scenarios across 15 project/work task families. The generated examples must be reviewed before the training script accepts them.
+Rejected records are excluded during split preparation. Unresolved drafts block split generation. The resulting training/validation/test files contain only reviewed records.
 
-## Prepare a dataset
+The synthetic generator creates drafts, not approved training examples. It defaults to 1,500 original SalsabilOpsBench scenarios across 15 project/work task families. All generated records require human review before training.
 
-Generate a draft annotation batch:
+## Generate the corpus
+
+You can generate the corpus locally:
 
 ```bash
 python ml/scripts/generate_synthetic_corpus.py \
@@ -40,7 +45,13 @@ python ml/scripts/generate_synthetic_corpus.py \
   --output ml/datasets/salsabilops.v0.2.0.drafts.jsonl
 ```
 
-Export the review queue:
+Or run the repository's manual GitHub Actions workflow **Generate SalsabilOpsBench draft corpus**. It uploads the JSONL and reviewer CSV as a downloadable workflow artifact, without committing generated data to the public repository.
+
+Workflow page: https://github.com/mohammerd/salsabil/actions/workflows/generate-salsabilopsbench.yml
+
+## Review and prepare splits
+
+Export the human-review CSV:
 
 ```bash
 python ml/scripts/export_review_queue.py \
@@ -48,7 +59,9 @@ python ml/scripts/export_review_queue.py \
   --output ml/datasets/review-queue.csv
 ```
 
-After human reviewers complete the CSV, import their decisions:
+Reviewers must verify each expected output against its scenario, enter a reviewer reference and rationale, and choose `reviewed` or `rejected`. Corrected expected outputs can be supplied in the review CSV.
+
+Import decisions:
 
 ```bash
 python ml/scripts/import_review_decisions.py \
@@ -57,7 +70,7 @@ python ml/scripts/import_review_decisions.py \
   --output-jsonl ml/datasets/salsabilops.v0.2.0.reviewed.jsonl
 ```
 
-Rejected examples remain in the corpus with `review.status=rejected`; they are not admitted into training. Create group-disjoint splits:
+Create task-stratified, scenario-family-disjoint splits:
 
 ```bash
 python ml/scripts/prepare_splits.py \
@@ -65,11 +78,11 @@ python ml/scripts/prepare_splits.py \
   --output-dir ml/datasets/splits/v0.2.0
 ```
 
-Do not edit the frozen test split after evaluating a model.
+The split tool refuses unresolved drafts, excludes rejected records, requires at least three reviewed scenario families per task type, and writes a split manifest containing hashes and per-task counts. Never train on rejected or draft rows. Do not edit a frozen test split after evaluating a model.
 
 ## Install Tinker
 
-Use a separate training environment, never the production API environment:
+Use a separate environment, never the production API environment:
 
 ```bash
 python -m venv .venv-tinker
@@ -78,7 +91,7 @@ python -m pip install --upgrade pip
 python -m pip install -r ml/requirements-tinker.txt
 ```
 
-Set `TINKER_API_KEY` in the environment or secret manager. Never commit it, add it to a notebook, or paste it into chat.
+Set `TINKER_API_KEY` in the environment or secret manager. Never commit it, add it to a notebook or paste it into chat.
 
 ## Dry run first
 
@@ -89,11 +102,11 @@ python ml/scripts/train_tinker_sft.py \
   --test-file ml/datasets/splits/v0.2.0/test.jsonl
 ```
 
-The default is a dry run. It validates splits and estimates token usage and training charges without creating a Tinker session.
+The default is a no-spend dry run. It validates the reviewed splits and estimates token usage and training charges without importing the Tinker SDK or creating a session.
 
 ## First paid pilot
 
-The initial software guard defaults to a maximum estimated run cap of **USD 50**. This is a local estimate gate, not a provider-side hard spending limit; actual billing follows Tinker's metered usage. Start with one epoch and a reviewed subset, then evaluate the checkpoint before scaling.
+The initial local software guard is an estimated USD 50 cap. This is not a provider-side hard billing limit; Tinker charges metered usage. Start with one epoch on a reviewed subset, inspect the checkpoint and evaluate it before scaling.
 
 ```bash
 python ml/scripts/train_tinker_sft.py \
@@ -104,15 +117,17 @@ python ml/scripts/train_tinker_sft.py \
   --max-estimated-cost-usd 50
 ```
 
-The script requires both `--execute` and a cost ceiling. It refuses an estimate above the supplied ceiling and rejects a cap above USD 50 unless `--allow-above-pilot-cap` is provided explicitly. It uses Tinker's official SFT loop (`forward_backward` then `optim_step`), the Inkling 2 renderer/tokenizer, rank 32 and `get_lr(MODEL_ID)`.
+The script requires both `--execute` and a cost ceiling. It rejects an estimate above the supplied ceiling and rejects a cap above USD 50 unless `--allow-above-pilot-cap` is explicitly supplied. A cost estimate is approximate and must be checked against the current Tinker price catalogue before each run.
 
-## Model release gate
+## Release gate
 
-A completed Tinker run is not a successful model release. The saved adapter must:
-- beat the unmodified Inkling 2 Small baseline on the frozen SalsabilBench test set;
-- improve project planning and tool proposal correctness without regressing abstention, evidence grounding or permissions;
-- pass multi-step work-completion simulations;
-- meet latency and cost targets;
-- remain a proposal generator, never a permission authority.
+A completed training run is not automatically a successful model. The adapter must:
+- beat the unmodified Inkling 2 Small baseline on the frozen test set;
+- improve project planning and task execution proposal quality;
+- retain evidence grounding, correct abstention and permission compliance;
+- pass multi-step simulated project workflows;
+- meet latency and cost requirements.
 
-No paid training has started from this repository scaffold.
+The model remains a proposal generator. Application code, not the model, authorises external actions.
+
+No paid training run has been started by this repository scaffold.
