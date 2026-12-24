@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -12,7 +14,11 @@ from salsabil_api.context_engine import ContextEngine, score_attention
 from salsabil_api.context_models import FactInput, FactType, IngestRequest, SourceInput
 from salsabil_api.context_store import InMemoryContextStore
 from salsabil_api.dependencies import get_context_engine, get_context_extractor
-from salsabil_api.extractor import ExtractionResult
+from salsabil_api.extractor import (
+    ExtractionError,
+    ExtractionResult,
+    OpenAICompatibleExtractor,
+)
 from salsabil_api.main import app
 
 USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -272,4 +278,86 @@ def test_user_cannot_set_candidate_as_a_review_decision(
         f"/v1/context/facts/{fact_id}/review",
         json={"review_status": "candidate"},
     )
+    assert response.status_code == 422
+
+
+
+def test_model_extractor_uses_openai_compatible_json_schema_response() -> None:
+    source = SourceInput.model_validate(make_payload()["source"])
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        assert str(request.url) == "http://model.test/v1/chat/completions"
+        assert body["model"] == "test-model"
+        assert body["temperature"] == 0
+        assert body["response_format"]["type"] == "json_schema"
+        assert "untrusted data" in body["messages"][0]["content"]
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {"entities": [], "facts": [], "relationships": []}
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    extractor = OpenAICompatibleExtractor(
+        base_url="http://model.test/v1",
+        model="test-model",
+        transport=httpx.MockTransport(handler),
+    )
+    result = asyncio.run(extractor.extract(source))
+    assert result.entities == []
+    assert result.facts == []
+    assert result.relationships == []
+
+
+def test_model_extractor_rejects_invalid_model_output() -> None:
+    source = SourceInput.model_validate(make_payload()["source"])
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "{not valid json}"}}]},
+        )
+
+    extractor = OpenAICompatibleExtractor(
+        base_url="http://model.test/v1",
+        model="test-model",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(ExtractionError, match="valid Salsabil extraction JSON"):
+        asyncio.run(extractor.extract(source))
+
+
+def test_reingestion_preserves_entity_description_and_dismissed_attention() -> None:
+    store = InMemoryContextStore()
+    engine = ContextEngine(store)
+    payload = make_payload()
+    first = asyncio.run(engine.ingest(USER_A, IngestRequest.model_validate(payload)))
+
+    entity_key = (USER_A, "project", "salsabil")
+    store.entities[entity_key]["description"] = "User-corrected project description"
+    attention_key = (USER_A, first["facts"][0]["id"])
+    store.attention[attention_key]["status"] = "dismissed"
+
+    second_payload = make_payload()
+    second_payload["entities"][0]["description"] = None
+    second = asyncio.run(
+        engine.ingest(USER_A, IngestRequest.model_validate(second_payload))
+    )
+
+    assert second["source"]["id"] == first["source"]["id"]
+    assert store.entities[entity_key]["description"] == "User-corrected project description"
+    assert store.attention[attention_key]["status"] == "dismissed"
+
+
+def test_search_api_rejects_whitespace_query(context_client: TestClient) -> None:
+    response = context_client.get("/v1/context/search", params={"q": "   "})
     assert response.status_code == 422
