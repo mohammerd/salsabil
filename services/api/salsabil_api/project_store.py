@@ -18,6 +18,9 @@ class ProjectStore(Protocol):
     async def add_dependency(self, user_id: str, item_id: str, payload: dict[str, Any]) -> dict[str, Any]: ...
     async def list_dependencies(self, user_id: str, project_id: str) -> list[dict[str, Any]]: ...
     async def add_work_item_event(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]: ...
+    async def create_agent_run(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]: ...
+    async def update_agent_run(self, user_id: str, run_id: str, payload: dict[str, Any]) -> dict[str, Any] | None: ...
+    async def list_agent_runs(self, user_id: str, project_id: str, limit: int) -> list[dict[str, Any]]: ...
     async def create_action_proposal(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]: ...
     async def get_action_proposal(self, user_id: str, proposal_id: str) -> dict[str, Any] | None: ...
     async def get_action_decision(self, user_id: str, proposal_id: str) -> dict[str, Any] | None: ...
@@ -170,6 +173,27 @@ class SupabaseProjectStore:
     async def add_work_item_event(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._insert("work_item_events", {"user_id": user_id, **payload})
 
+    async def create_agent_run(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._insert("agent_runs", {"user_id": user_id, **payload})
+
+    async def update_agent_run(
+        self, user_id: str, run_id: str, payload: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        return await self._patch("agent_runs", user_id, run_id, payload)
+
+    async def list_agent_runs(
+        self, user_id: str, project_id: str, limit: int
+    ) -> list[dict[str, Any]]:
+        rows = await self._request(
+            "GET", "agent_runs",
+            params={
+                "select": "*", "user_id": f"eq.{user_id}",
+                "project_id": f"eq.{project_id}",
+                "order": "created_at.desc", "limit": str(limit),
+            },
+        )
+        return rows if isinstance(rows, list) else []
+
     async def create_action_proposal(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._insert("action_proposals", {"user_id": user_id, **payload})
 
@@ -204,6 +228,7 @@ class InMemoryProjectStore:
         self.work_items: dict[tuple[str, str], dict[str, Any]] = {}
         self.dependencies: dict[tuple[str, str, str, str], dict[str, Any]] = {}
         self.work_events: list[dict[str, Any]] = []
+        self.agent_runs: dict[tuple[str, str], dict[str, Any]] = {}
         self.action_proposals: dict[tuple[str, str], dict[str, Any]] = {}
         self.action_decisions: dict[tuple[str, str], dict[str, Any]] = {}
         self._lock = RLock()
@@ -297,6 +322,34 @@ class InMemoryProjectStore:
         with self._lock:
             self.work_events.append(saved)
         return saved.copy()
+
+    async def create_agent_run(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        saved = {"id": str(uuid4()), "user_id": user_id, **payload}
+        with self._lock:
+            self.agent_runs[(user_id, saved["id"])] = saved
+        return saved.copy()
+
+    async def update_agent_run(
+        self, user_id: str, run_id: str, payload: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        with self._lock:
+            key = (user_id, run_id)
+            row = self.agent_runs.get(key)
+            if row is None:
+                return None
+            updated = {**row, **payload}
+            self.agent_runs[key] = updated
+            return updated.copy()
+
+    async def list_agent_runs(
+        self, user_id: str, project_id: str, limit: int
+    ) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = [
+                row.copy() for (owner, _), row in self.agent_runs.items()
+                if owner == user_id and row.get("project_id") == project_id
+            ]
+        return sorted(rows, key=lambda row: row.get("created_at", ""), reverse=True)[:limit]
 
     async def create_action_proposal(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         saved = {"id": str(uuid4()), "user_id": user_id, **payload}
