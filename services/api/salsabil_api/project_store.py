@@ -21,6 +21,9 @@ class ProjectStore(Protocol):
     async def create_agent_run(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]: ...
     async def update_agent_run(self, user_id: str, run_id: str, payload: dict[str, Any]) -> dict[str, Any] | None: ...
     async def list_agent_runs(self, user_id: str, project_id: str, limit: int) -> list[dict[str, Any]]: ...
+    async def get_agent_run(self, user_id: str, run_id: str) -> dict[str, Any] | None: ...
+    async def list_planned_work_items(self, user_id: str, run_id: str) -> list[dict[str, Any]]: ...
+    async def create_planned_work_item(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]: ...
     async def create_action_proposal(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]: ...
     async def get_action_proposal(self, user_id: str, proposal_id: str) -> dict[str, Any] | None: ...
     async def get_action_decision(self, user_id: str, proposal_id: str) -> dict[str, Any] | None: ...
@@ -148,8 +151,9 @@ class SupabaseProjectStore:
     async def add_dependency(
         self, user_id: str, item_id: str, payload: dict[str, Any]
     ) -> dict[str, Any]:
-        return await self._insert(
+        return await self._upsert(
             "work_item_dependencies",
+            "user_id,work_item_id,depends_on_item_id,dependency_type",
             {"user_id": user_id, "work_item_id": item_id, **payload},
         )
 
@@ -193,6 +197,38 @@ class SupabaseProjectStore:
             },
         )
         return rows if isinstance(rows, list) else []
+
+    async def get_agent_run(self, user_id: str, run_id: str) -> dict[str, Any] | None:
+        rows = await self._request(
+            "GET", "agent_runs",
+            params={
+                "select": "*", "id": f"eq.{run_id}",
+                "user_id": f"eq.{user_id}", "limit": "1",
+            },
+        )
+        return rows[0] if isinstance(rows, list) and rows else None
+
+    async def list_planned_work_items(
+        self, user_id: str, run_id: str
+    ) -> list[dict[str, Any]]:
+        rows = await self._request(
+            "GET", "work_items",
+            params={
+                "select": "*", "user_id": f"eq.{user_id}",
+                "source_agent_run_id": f"eq.{run_id}",
+                "order": "created_at.asc",
+            },
+        )
+        return rows if isinstance(rows, list) else []
+
+    async def create_planned_work_item(
+        self, user_id: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        return await self._upsert(
+            "work_items",
+            "user_id,source_agent_run_id,source_plan_task_key",
+            {"user_id": user_id, **payload},
+        )
 
     async def create_action_proposal(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._insert("action_proposals", {"user_id": user_id, **payload})
@@ -350,6 +386,42 @@ class InMemoryProjectStore:
                 if owner == user_id and row.get("project_id") == project_id
             ]
         return sorted(rows, key=lambda row: row.get("created_at", ""), reverse=True)[:limit]
+
+    async def get_agent_run(self, user_id: str, run_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self.agent_runs.get((user_id, run_id))
+            return row.copy() if row else None
+
+    async def list_planned_work_items(
+        self, user_id: str, run_id: str
+    ) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = [
+                row.copy() for (owner, _), row in self.work_items.items()
+                if owner == user_id and row.get("source_agent_run_id") == run_id
+            ]
+        return sorted(rows, key=lambda row: row.get("created_at", ""))
+
+    async def create_planned_work_item(
+        self, user_id: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        run_id = payload["source_agent_run_id"]
+        task_key = payload["source_plan_task_key"]
+        with self._lock:
+            existing = next(
+                (
+                    row for (owner, _), row in self.work_items.items()
+                    if owner == user_id
+                    and row.get("source_agent_run_id") == run_id
+                    and row.get("source_plan_task_key") == task_key
+                ),
+                None,
+            )
+            if existing:
+                return existing.copy()
+            saved = {"id": str(uuid4()), "user_id": user_id, **payload}
+            self.work_items[(user_id, saved["id"])] = saved
+            return saved.copy()
 
     async def create_action_proposal(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         saved = {"id": str(uuid4()), "user_id": user_id, **payload}
