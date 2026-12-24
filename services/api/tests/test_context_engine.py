@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,7 +20,10 @@ NOW = datetime.now(UTC)
 
 
 def make_payload(external_id: str = "synthetic-001") -> dict:
-    due = (NOW + timedelta(hours=12)).isoformat()
+    due = NOW + timedelta(hours=12)
+    due_text = due.astimezone(ZoneInfo("Africa/Lagos")).strftime(
+        "%d %B %Y at %H:%M Africa/Lagos"
+    )
     return {
         "source": {
             "provider": "manual",
@@ -26,9 +31,8 @@ def make_payload(external_id: str = "synthetic-001") -> dict:
             "title": "Northstar Research Award",
             "source_url": "https://example.org/opportunity",
             "content_excerpt": (
-                "The Northstar Research Award application deadline is "
-                "15 February 2027 at 17:00 Africa/Lagos. "
-                "The Northstar Research Award may support the Salsabil project."
+                f"The Northstar Research Award application deadline is {due_text}. "
+                "The award may support the Salsabil project."
             ),
             "occurred_at": NOW.isoformat(),
             "metadata": {"fixture": "synthetic"},
@@ -41,12 +45,12 @@ def make_payload(external_id: str = "synthetic-001") -> dict:
                 "fact_type": "deadline",
                 "subject": "Submit Northstar Research Award application",
                 "predicate": "due_at",
-                "object_text": "15 February 2027 at 17:00 Africa/Lagos",
+                "object_text": due_text,
                 "entity_name": "Salsabil",
                 "entity_type": "project",
-                "due_at": due,
+                "due_at": due.isoformat(),
                 "confidence": 0.92,
-                "evidence_excerpt": "application deadline is 15 February 2027 at 17:00 Africa/Lagos",
+                "evidence_excerpt": f"application deadline is {due_text}",
                 "impact": 5,
             }
         ],
@@ -58,7 +62,7 @@ def make_payload(external_id: str = "synthetic-001") -> dict:
                 "to_name": "Northstar Research Award",
                 "to_type": "opportunity",
                 "confidence": 0.85,
-                "evidence_excerpt": "The Northstar Research Award may support the Salsabil project.",
+                "evidence_excerpt": "The award may support the Salsabil project.",
             }
         ],
     }
@@ -88,7 +92,7 @@ def test_ingestion_is_idempotent_and_links_evidence() -> None:
     engine = ContextEngine(store)
     request = IngestRequest.model_validate(make_payload())
 
-    first = __import__("asyncio").run(engine.ingest(USER_A, request))
+    first = asyncio.run(engine.ingest(USER_A, request))
     second = __import__("asyncio").run(engine.ingest(USER_A, request))
 
     assert first["source"]["id"] == second["source"]["id"]
