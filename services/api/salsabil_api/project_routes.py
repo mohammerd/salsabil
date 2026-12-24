@@ -3,13 +3,15 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from salsabil_api.auth import AuthContext, get_auth_context
-from salsabil_api.project_dependencies import get_project_engine
+from salsabil_api.project_dependencies import get_project_engine, get_project_planner
 from salsabil_api.project_engine import ProjectEngine
+from salsabil.api.project_planner import ProjectPlanner
 from salsabil_api.project_models import (
     ActionDecisionCreate,
     ActionProposalCreate,
     DependencyCreate,
     ProjectCreate,
+    ProjectPlanRequest,
     ProjectUpdate,
     WorkItemCreate,
     WorkItemUpdate,
@@ -61,6 +63,40 @@ async def update_project(
     if result is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     return result
+
+
+@router.post("/v1/projects/{project_id}/plan", status_code=status.HTTP_201_CREATED)
+async def plan_project(
+    project_id: str,
+    request: ProjectPlanRequest,
+    auth: AuthContext = Depends(get_auth_context),
+    engine: ProjectEngine = Depends(get_project_engine),
+    planner: ProjectPlanner = Depends(get_project_planner),
+):
+    try:
+        return await engine.plan_project(auth.user_id, project_id, request, planner)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/v1/projects/{project_id}/agent-runs")
+async def list_agent_runs(
+    project_id: str,
+    limit: int = Query(default=20, ge=1, le=100),
+    auth: AuthContext = Depends(get_auth_context),
+    engine: ProjectEngine = Depends(get_project_engine),
+):
+    try:
+        runs = await engine.list_planning_runs(auth.user_id, project_id, limit)
+        return {"runs": runs}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.post("/v1/projects/{project_id}/work-items", status_code=status.HTTP_201_CREATED)
