@@ -12,7 +12,7 @@ create table if not exists public.context_sources (
   source_url text,
   title text not null check (char_length(title) between 1 and 500),
   content_excerpt text not null default '' check (char_length(content_excerpt) <= 10000),
-  content_hash text,
+  content_hash text not null check (char_length(content_hash) = 64),
   occurred_at timestamptz,
   source_updated_at timestamptz,
   metadata jsonb not null default '{}'::jsonb,
@@ -22,7 +22,7 @@ create table if not exists public.context_sources (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (user_id, id),
-  unique (user_id, provider, external_id)
+  unique (user_id, provider, external_id, content_hash)
 );
 
 create table if not exists public.context_entities (
