@@ -63,11 +63,14 @@ async def search_context(
     auth: AuthContext = Depends(get_auth_context),
     engine: ContextEngine = Depends(get_context_engine),
 ):
+    query_text = q.strip()
+    if len(query_text) < 2:
+        raise HTTPException(status_code=422, detail="Search query must contain at least two non-space characters.")
     try:
-        results = await engine.store.search(auth.user_id, q, limit)
+        results = await engine.store.search(auth.user_id, query_text, limit)
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return SearchResponse(query=q, results=results, count=len(results))
+    return SearchResponse(query=query_text, results=results, count=len(results))
 
 
 @router.get("/overview", response_model=ContextOverview)
