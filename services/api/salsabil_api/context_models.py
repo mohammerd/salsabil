@@ -47,6 +47,11 @@ class ReviewStatus(StrEnum):
     superseded = "superseded"
 
 
+class ReviewDecision(StrEnum):
+    accepted = "accepted"
+    rejected = "rejected"
+
+
 class SourceInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -158,7 +163,7 @@ class IngestRequest(BaseModel):
 class FactReviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    review_status: ReviewStatus
+    review_status: ReviewDecision
 
 
 class SearchResponse(BaseModel):
