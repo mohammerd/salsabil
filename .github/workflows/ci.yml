@@ -45,3 +45,16 @@ jobs:
       - run: python -m pip install -e '.[dev]'
       - run: python -m compileall -q salsabil_api tests
       - run: pytest -q
+
+  ml-data:
+    name: ML dataset schema and fixture validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "jsonschema>=4.25.0,<5"
+      - run: python -m compileall -q ml/scripts
+      - run: python -m json.tool ml/schemas/benchmark-example.schema.json > /dev/null
+      - run: python ml/scripts/validate_dataset.py --input ml/evals/fixtures/seed_cases.jsonl
