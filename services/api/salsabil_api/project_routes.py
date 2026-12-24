@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from salsabil_api.auth import AuthContext, get_auth_context
 from salsabil_api.project_dependencies import get_project_engine, get_project_planner
 from salsabil_api.project_engine import ProjectEngine
-from salsabil.api.project_planner import ProjectPlanner
+from salsabil_api.project_planner import ProjectPlanner
 from salsabil_api.project_models import (
     ActionDecisionCreate,
     ActionProposalCreate,
