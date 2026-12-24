@@ -4,7 +4,7 @@
 
 Run a controlled bake-off between:
 
-1. **Primary fine-tuning candidate: [Gemma 4 31B](https://huggingface.co/google/gemma-4-31B)** — dense 30.7B model, Apache-2.0, 256K context and an official QLoRA recipe. Google's tuning guidance estimates roughly 18–22 GB of VRAM for its 31B QLoRA setup at 2K sequence length, making a 24 GB accelerator a plausible starting point for the documented configuration. We still need a Salsabil-specific dry run.
+1. **Primary fine-tuning checkpoint: [Gemma 4 31B IT](https://huggingface.co/google/gemma-4-31B-it)** — dense 30.7B model, Apache-2.0, 256K context and an official QLoRA recipe. Google's tuning guidance estimates roughly 18–22 GB of VRAM for its 31B QLoRA setup at 2K sequence length, making a 24 GB accelerator a plausible starting point for the documented configuration. We still need a Salsabil-specific dry run.
 2. **Comparison candidate: [Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B)** — dense 27B model, Apache-2.0, native 262K context extendable to 1M, vision/video input, and model-card support for Transformers, vLLM and SGLang. Benchmark it first; do not assume the Gemma-specific training recipe applies to it.
 
 Also compare **Gemma 4 26B A4B** as an inference-cost candidate. It has 26B total parameters but approximately 3.8B active parameters per token. Do not mistake that for a 4B model in memory: all experts must still be available. Fine-tuning its routed experts also needs a different recipe and careful router handling.
@@ -16,7 +16,7 @@ Salsabil's work is structured extraction, temporal updates, evidence grounding, 
 ## Initial experiment
 
 - Benchmark both 27B/31B candidates with the same SalsabilBench examples, prompts, tool schemas and inference settings.
-- Start Gemma 4 31B with QLoRA SFT only after at least 1,000 reviewed training examples and 100+ reviewed hold-out examples are available.
+- Start Gemma 4 31B IT with QLoRA SFT only after at least 1,000 reviewed training examples and 100+ reviewed hold-out examples are available.
 - Use 2K sequence length for the initial hardware test; increase context only with measured memory headroom.
 - Keep a frozen test split and compare each adapter to its own unmodified base model.
 - Add DPO only after collecting consistent, reviewed chosen/rejected examples.
@@ -28,4 +28,4 @@ The official Gemma 4 QLoRA guide estimates about 18–22 GB VRAM for a 31B model
 
 ## Training is not pretraining
 
-We are adapting a released, licensed base checkpoint with a small LoRA adapter. We are not training a 30B foundation model from random initialisation. The adapter remains separate until benchmark gains, regression tests, licensing and deployment memory are verified.
+We are adapting a released, licensed instruction-tuned checkpoint with a small LoRA adapter. We are not training a 30B foundation model from random initialisation. The adapter remains separate until benchmark gains, regression tests, licensing and deployment memory are verified.
