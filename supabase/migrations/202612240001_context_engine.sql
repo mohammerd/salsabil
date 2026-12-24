@@ -186,6 +186,51 @@ before insert or update of user_id, source_id, evidence_excerpt
 on public.context_relationships
 for each row execute function public.enforce_context_evidence();
 
+-- Preserve explicit user review decisions even under concurrent re-ingestion.
+create or replace function public.preserve_context_fact_review()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $review$
+begin
+  if old.reviewed_by_user is true then
+    new.review_status := old.review_status;
+    new.reviewed_by_user := true;
+  end if;
+  return new;
+end;
+$review$;
+
+revoke all on function public.preserve_context_fact_review() from public, anon, authenticated;
+
+drop trigger if exists context_facts_preserve_review on public.context_facts;
+create trigger context_facts_preserve_review
+before update on public.context_facts
+for each row execute function public.preserve_context_fact_review();
+
+-- Re-ingestion must not reopen an item the user already acknowledged, completed or dismissed.
+create or replace function public.preserve_attention_item_state()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $attention$
+begin
+  if old.status <> 'open' then
+    new.status := old.status;
+  end if;
+  return new;
+end;
+$attention$;
+
+revoke all on function public.preserve_attention_item_state() from public, anon, authenticated;
+
+drop trigger if exists attention_items_preserve_state on public.attention_items;
+create trigger attention_items_preserve_state
+before update on public.attention_items
+for each row execute function public.preserve_attention_item_state();
+
 create index if not exists context_sources_user_time_idx
   on public.context_sources (user_id, occurred_at desc nulls last);
 create index if not exists context_sources_search_idx
