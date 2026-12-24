@@ -86,6 +86,20 @@ class SupabaseProjectStore:
             raise RuntimeError(f"Project data service did not return the saved {table} record.")
         return result[0]
 
+    async def _upsert(
+        self, table: str, conflict: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        result = await self._request(
+            "POST",
+            table,
+            params={"on_conflict": conflict},
+            body=payload,
+            prefer="resolution=merge-duplicates,return=representation",
+        )
+        if not isinstance(result, list) or not result:
+            raise RuntimeError(f"Project data service did not return the saved {table} record.")
+        return result[0]
+
     async def _patch(
         self, table: str, user_id: str, record_id: str, payload: dict[str, Any]
     ) -> dict[str, Any] | None:
@@ -159,33 +173,6 @@ class SupabaseProjectStore:
                 "source": sources[0] if isinstance(sources, list) and sources else None,
             })
         return results
-
-    async def link_project_source(
-        self, user_id: str, project_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        if await self.get_project(user_id, project_id) is None:
-            raise RuntimeError("Project not found for this owner.")
-        key = (user_id, project_id, payload["source_id"])
-        with self._lock:
-            existing = self.project_sources.get(key)
-            saved = existing or {
-                "id": str(uuid4()),
-                "user_id": user_id,
-                "project_id": project_id,
-                **payload,
-            }
-            self.project_sources[key] = saved
-            return saved.copy()
-
-    async def list_project_sources(
-        self, user_id: str, project_id: str
-    ) -> list[dict[str, Any]]:
-        with self._lock:
-            return [
-                row.copy()
-                for (owner, project, _), row in self.project_sources.items()
-                if owner == user_id and project == project_id
-            ]
 
     async def create_work_item(
         self, user_id: str, project_id: str, payload: dict[str, Any]
@@ -364,6 +351,33 @@ class InMemoryProjectStore:
             updated = {**row, **payload}
             self.projects[key] = updated
             return updated.copy()
+
+    async def link_project_source(
+        self, user_id: str, project_id: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        if await self.get_project(user_id, project_id) is None:
+            raise RuntimeError("Project not found for this owner.")
+        key = (user_id, project_id, payload["source_id"])
+        with self._lock:
+            existing = self.project_sources.get(key)
+            saved = existing or {
+                "id": str(uuid4()),
+                "user_id": user_id,
+                "project_id": project_id,
+                **payload,
+            }
+            self.project_sources[key] = saved
+            return saved.copy()
+
+    async def list_project_sources(
+        self, user_id: str, project_id: str
+    ) -> list[dict[str, Any]]:
+        with self._lock:
+            return [
+                row.copy()
+                for (owner, project, _), row in self.project_sources.items()
+                if owner == user_id and project == project_id
+            ]
 
     async def create_work_item(
         self, user_id: str, project_id: str, payload: dict[str, Any]
