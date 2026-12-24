@@ -136,8 +136,6 @@ create table if not exists public.action_proposals (
   summary text not null check (char_length(summary) between 1 and 1000),
   exact_payload jsonb not null,
   payload_hash text not null check (char_length(payload_hash) = 64),
-  status text not null default 'pending_approval'
-    check (status in ('pending_approval', 'approved', 'rejected', 'expired', 'executed', 'failed')),
   expires_at timestamptz not null,
   created_at timestamptz not null default now(),
   unique (user_id, id),
@@ -245,6 +243,16 @@ create policy "owners view work item events" on public.work_item_events
   for select to authenticated
   using (user_id = (select auth.uid()));
 
+create policy "owners append their work item events" on public.work_item_events
+  for insert to authenticated
+  with check (
+    user_id = (select auth.uid())
+    and exists (
+      select 1 from public.work_items
+      where id = work_item_id and user_id = (select auth.uid())
+    )
+  );
+
 create policy "owners manage agent runs" on public.agent_runs
   for all to authenticated
   using (user_id = (select auth.uid()))
@@ -274,7 +282,7 @@ grant select, insert, update, delete on public.projects to authenticated;
 grant select, insert, update, delete on public.project_sources to authenticated;
 grant select, insert, update, delete on public.work_items to authenticated;
 grant select, insert, update, delete on public.work_item_dependencies to authenticated;
-grant select on public.work_item_events to authenticated;
+grant select, insert on public.work_item_events to authenticated;
 grant select, insert, update, delete on public.agent_runs to authenticated;
 grant select, insert on public.action_proposals to authenticated;
 grant select, insert on public.action_decisions to authenticated;
@@ -310,8 +318,11 @@ begin
   if proposal.id is null then
     raise exception 'Action proposal not found for this owner.' using errcode = '23503';
   end if;
-  if proposal.status <> 'pending_approval' then
-    raise exception 'Action proposal is no longer pending approval.' using errcode = '23514';
+  if exists (
+    select 1 from public.action_decisions
+    where user_id = new.user_id and proposal_id = new.proposal_id
+  ) then
+    raise exception 'An action decision has already been recorded.' using errcode = '23514';
   end if;
   if proposal.expires_at <= now() then
     raise exception 'Action proposal has expired.' using errcode = '23514';
@@ -348,3 +359,118 @@ drop trigger if exists action_proposals_immutable on public.action_proposals;
 create trigger action_proposals_immutable
 before update or delete on public.action_proposals
 for each row execute function public.prevent_action_proposal_mutation();
+
+
+-- A work item parent must belong to the same project.
+create or replace function public.validate_work_item_parent()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $parent$
+declare
+  parent_project uuid;
+begin
+  if new.parent_id is null then
+    return new;
+  end if;
+
+  select project_id into parent_project
+  from public.work_items
+  where id = new.parent_id and user_id = new.user_id;
+
+  if parent_project is null or parent_project <> new.project_id then
+    raise exception 'Parent work item must belong to the same project.'
+      using errcode = '23514';
+  end if;
+  return new;
+end;
+$parent$;
+
+revoke all on function public.validate_work_item_parent() from public, anon, authenticated;
+drop trigger if exists work_items_validate_parent on public.work_items;
+create trigger work_items_validate_parent
+before insert or update of user_id, project_id, parent_id
+on public.work_items
+for each row execute function public.validate_work_item_parent();
+
+-- Prevent dependency cycles at the database boundary.
+create or replace function public.prevent_work_item_dependency_cycles()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $cycle$
+declare
+  would_cycle boolean;
+begin
+  if new.dependency_type <> 'blocks' then
+    return new;
+  end if;
+
+  with recursive dependency_chain(item_id) as (
+    select new.depends_on_item_id
+    union
+    select edge.depends_on_item_id
+    from public.work_item_dependencies edge
+    join dependency_chain chain on edge.work_item_id = chain.item_id
+    where edge.user_id = new.user_id and edge.dependency_type = 'blocks'
+  )
+  select exists (
+    select 1 from dependency_chain where item_id = new.work_item_id
+  ) into would_cycle;
+
+  if would_cycle then
+    raise exception 'This dependency would create a cycle.'
+      using errcode = '23514';
+  end if;
+  return new;
+end;
+$cycle$;
+
+revoke all on function public.prevent_work_item_dependency_cycles() from public, anon, authenticated;
+drop trigger if exists work_item_dependencies_no_cycles on public.work_item_dependencies;
+create trigger work_item_dependencies_no_cycles
+before insert or update of user_id, work_item_id, depends_on_item_id, dependency_type
+on public.work_item_dependencies
+for each row execute function public.prevent_work_item_dependency_cycles();
+
+-- An execution record is valid only after an owner has approved the exact proposal.
+create or replace function public.require_approved_action_for_execution()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $execution$
+declare
+  proposal_hash text;
+  decision_hash text;
+  decision_value text;
+begin
+  select proposal.payload_hash into proposal_hash
+  from public.action_proposals proposal
+  where proposal.id = new.proposal_id and proposal.user_id = new.user_id;
+
+  select decision.payload_hash, decision.decision
+    into decision_hash, decision_value
+  from public.action_decisions decision
+  where decision.proposal_id = new.proposal_id
+    and decision.user_id = new.user_id;
+
+  if proposal_hash is null or decision_hash is null
+     or decision_value <> 'approved'
+     or proposal_hash <> decision_hash then
+    raise exception 'Execution requires approval of the exact proposed payload.'
+      using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$execution$;
+
+revoke all on function public.require_approved_action_for_execution() from public, anon, authenticated;
+drop trigger if exists action_executions_require_approval on public.action_executions;
+create trigger action_executions_require_approval
+before insert on public.action_executions
+for each row execute function public.require_approved_action_for_execution();
+
