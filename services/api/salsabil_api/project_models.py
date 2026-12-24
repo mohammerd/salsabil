@@ -204,3 +204,67 @@ class ActionDecisionCreate(BaseModel):
 def slugify(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-")
     return slug[:100] or "project"
+
+
+class ProjectPlanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    instruction: str = Field(default="", max_length=3000)
+    max_tasks: int = Field(default=15, ge=5, le=30)
+    include_existing_work: bool = True
+
+
+class PlanTask(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(pattern=r"^T[0-9]{1,2}$")
+    title: str = Field(min_length=3, max_length=300)
+    description: str = Field(default="", max_length=3000)
+    item_type: WorkItemType = WorkItemType.task
+    priority: int = Field(default=3, ge=1, le=5)
+    owner_type: OwnerType = OwnerType.salsabil
+    acceptance_criteria: list[str] = Field(min_length=1, max_length=12)
+    depends_on: list[str] = Field(default_factory=list, max_length=10)
+
+
+class ProjectPlan(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    summary: str = Field(min_length=10, max_length=2000)
+    milestones: list[str] = Field(min_length=1, max_length=12)
+    tasks: list[PlanTask] = Field(min_length=1, max_length=30)
+    risks: list[str] = Field(default_factory=list, max_length=20)
+    assumptions: list[str] = Field(default_factory=list, max_length=20)
+    open_questions: list[str] = Field(default_factory=list, max_length=20)
+
+    @model_validator(mode="after")
+    def validate_dependency_graph(self) -> "ProjectPlan":
+        by_key = {task.key: task for task in self.tasks}
+        if len(by_key) != len(self.tasks):
+            raise ValueError("Plan task keys must be unique.")
+        for task in self.tasks:
+            if task.key in task.depends_on:
+                raise ValueError(f"{task.key} cannot depend on itself.")
+            missing = set(task.depends_on) - set(by_key)
+            if missing:
+                raise ValueError(f"{task.key} references unknown dependencies: {sorted(missing)}.")
+            if len(task.depends_on) != len(set(task.depends_on)):
+                raise ValueError(f"{task.key} contains duplicate dependencies.")
+
+        visiting: set[str] = set()
+        visited: set[str] = set()
+
+        def visit(key: str) -> None:
+            if key in visiting:
+                raise ValueError("The proposed project plan contains a dependency cycle.")
+            if key in visited:
+                return
+            visiting.add(key)
+            for dependency in by_key[key].depends_on:
+                visit(dependency)
+            visiting.remove(key)
+            visited.add(key)
+
+        for key in by_key:
+            visit(key)
+        return self
