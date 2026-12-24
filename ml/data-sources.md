@@ -11,7 +11,7 @@ Do not mix these streams. A Gmail connection does not grant permission to train 
 
 | Source | What it contributes | Licence / access note | Salsabil use |
 |---|---|---|---|
-| [AssistantEval](https://github.com/ORO-AI/assistanteval) | Synthetic multi-turn personal assistant worlds: mailbox, calendar, marketplace, simulated users, approval rules and recorded tool outcomes | Code Apache-2.0; task fixtures CC BY 4.0 | Top-priority external personal-workflow benchmark. Adapt task fixtures with attribution; keep the licence metadata. |
+| [AssistantEval](https://github.com/ORO-AI/assistanteval) | Synthetic multi-turn personal assistant worlds: mailbox, calendar, marketplace, simulated users, approval rules and recorded tool outcomes | Repository code Apache-2.0. The dataset terms state that AI training/evaluation and dataset redistribution require written permission. | External evaluation only until written permission is obtained. Do not include its tasks in Salsabil training splits or copy its task files into our dataset. |
 | [Assistant Bench](https://huggingface.co/datasets/arcada-labs/assistant-bench) | Multi-turn speech assistant tasks covering email, calendar, reminders and tool use | Dataset card declares MIT; 62 rows | Small voice regression set, not a large SFT corpus. |
 | [ToolBench](https://github.com/OpenBMB/ToolBench) | 126,486 automatically generated tool-use instances across 3,451 tools / 16,464 APIs; single-tool and multi-tool tasks | Dataset says Apache-2.0 but also describes research/educational purpose and uses RapidAPI API descriptions; third-party API terms need review | Optional offline tool-use research/evaluation only until commercial training rights and source terms are independently cleared. Do not import its API catalogue wholesale. |
 | [Berkeley Function Calling Leaderboard (BFCL)](https://huggingface.co/datasets/gorilla-llm/Berkeley-Function-Calling-Leaderboard) | Single-turn, multi-turn and agentic function-calling scenarios | Public dataset card declares Apache-2.0; use the published data and retain attribution/version | Tool-selection and schema-valid argument evaluation; preserve a held-out test split. |
@@ -24,7 +24,7 @@ Do not mix these streams. A Gmail connection does not grant permission to train 
 | [African Development Bank MapAfrica](https://mapafrica.afdb.org/en/docs) | Published African development projects, budgets, locations and results in IATI-aligned data | Official project data is open to view/download; programmatic access is better through IATI Datastore | Build African organisation/project relationship scenarios and context enrichment, not inbox-style SFT examples. |
 | [Enron email on Hugging Face](https://huggingface.co/datasets/LLM-PBE/enron-email) | Historic corporate email threads | Hosting card declares Apache-2.0, but underlying messages raise separate privacy/rights questions and some original corpus terms have non-commercial research restrictions | **Excluded from training** pending rights, privacy and provenance review. Do not treat the hosting card as clearance for every source message. |
 
-AssistantEval is the best direct match for Salsabil's core workflow because its tasks run against synthetic services, simulated users, explicit approvals and recorded outcomes. BFCL complements it by testing general function-call correctness. Neither replaces SalsabilBench.
+AssistantEval is a strong external benchmark for Salsabil's core workflow because its tasks run against synthetic services, simulated users, explicit approvals and recorded outcomes. Its data terms restrict AI training/evaluation and dataset redistribution without written permission, so we will use it only as an external benchmark after confirming the permitted evaluation route, or obtain written permission first. Its repository code licence does not override the dataset terms. BFCL is another external function-call evaluation source. Neither is part of our default training corpus.
 
 Assistant Bench currently lists 62 rows. Use it for voice regression only; it is far too small to support a 27B/31B fine-tuning run by itself.
 
@@ -32,9 +32,9 @@ Public opportunity/research APIs serve a different purpose from an SFT dataset. 
 
 ## Data we should create ourselves
 
-The main Salsabil dataset should be **SalsabilBench**, not a scraped mailbox dump. Build it from scenario templates with deterministic ground truth and independent review.
+The main Salsabil dataset should be **SalsabilOpsBench**, a project-execution corpus inside the wider SalsabilBench suite—not a scraped mailbox dump. Build original scenarios from templates with deterministic expected outcomes and independent human review.
 
-Initial task families:
+Initial SalsabilBench task families:
 
 - message importance and attention classification;
 - deadline extraction with timezone and uncertainty labels;
@@ -47,20 +47,20 @@ Initial task families:
 - memory consent, correction and deletion;
 - privacy, permission and abstention tests.
 
-Create 1,000–3,000 reviewed training examples for the first serious SFT experiment, then expand from measured gaps. Keep at least 100 reviewed held-out examples per high-priority task family where feasible. Freeze the test split before training. Store source IDs and evidence spans, not private raw messages.
+The generator creates 15 project and execution task families. Its default output is 1,500 original synthetic draft records, all marked `draft`; it is an annotation queue, not yet a training corpus. After review, target at least 1,000 reviewed training examples plus separate validation and test splits, then expand from measured model failures. Keep at least 100 reviewed held-out examples per high-priority task family where feasible. Freeze the test split before training. Store source IDs and evidence spans, not private raw messages.
 
 ## Label and split rules
 
 Each example needs:
-- stable ID and task type;
+- stable ID, task type, scenario-family ID and dataset version;
 - synthetic / public-licensed / explicitly-consented origin;
 - licence URI or a consent-record reference;
 - source record IDs and evidence spans;
 - expected structured output;
-- reviewer status and reviewer count;
+- reviewer status, reviewer reference(s), review timestamp and reviewer count;
 - dataset and schema version.
 
-Split by scenario template and source pattern, not only randomly, to reduce leakage. The same underlying event or paraphrased template must not appear in both training and test.
+Split by `scenario_family_id` so related paraphrases and templates remain in a single partition. The preparation script enforces group-disjoint train, validation and test sets. Do not randomly split near-duplicate prompts.
 
 ## Private account data
 
