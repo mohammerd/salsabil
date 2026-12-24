@@ -35,7 +35,18 @@ class ProjectEngine:
             return None
         payload = request.model_dump(mode="json", exclude_unset=True)
         if "name" in payload and payload["name"]:
-            payload["slug"] = slugify(payload["name"])
+            existing_projects = await self.store.list_projects(user_id)
+            slugs = {
+                row["slug"] for row in existing_projects if row["id"] != project_id
+            }
+            base = slugify(payload["name"])
+            candidate = base
+            suffix = 2
+            while candidate in slugs:
+                tail = f"-{suffix}"
+                candidate = f"{base[:100-len(tail)]}{tail}"
+                suffix += 1
+            payload["slug"] = candidate
         if payload:
             payload["updated_at"] = datetime.now(UTC).isoformat()
         return await self.store.update_project(user_id, project_id, payload)
