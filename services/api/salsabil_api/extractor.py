@@ -95,7 +95,7 @@ class OpenAICompatibleExtractor:
                 "type": "json_schema",
                 "json_schema": {
                     "name": "salsabil_context_extraction",
-                    "strict": True,
+                    "strict": False,
                     "schema": schema,
                 },
             },
