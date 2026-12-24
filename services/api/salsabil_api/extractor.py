@@ -68,9 +68,7 @@ class OpenAICompatibleExtractor:
         )
         source_payload = {
             "provider": source.provider.value,
-            "external_id": source.external_id,
             "title": source.title,
-            "source_url": source.source_url,
             "content_excerpt": source.content_excerpt,
             "occurred_at": source.occurred_at.isoformat() if source.occurred_at else None,
             "source_updated_at": (
