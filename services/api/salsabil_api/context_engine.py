@@ -13,6 +13,21 @@ def normalize_name(value: str) -> str:
     return re.sub(r"\s+", " ", value.strip()).casefold()
 
 
+def normalized_evidence_text(value: str) -> str:
+    return re.sub(r"\s+", " ", value).strip().casefold()
+
+
+def ensure_evidence_is_grounded(
+    source_title: str, source_excerpt: str, evidence: str
+) -> None:
+    source_text = normalized_evidence_text(f"{source_title} {source_excerpt}")
+    evidence_text = normalized_evidence_text(evidence)
+    if not evidence_text or evidence_text not in source_text:
+        raise ValueError(
+            "Evidence excerpt must appear in the supplied source title or content excerpt."
+        )
+
+
 def fingerprint_fact(payload: dict[str, Any]) -> str:
     parts = [
         str(payload.get("fact_type", "")),
@@ -67,6 +82,20 @@ class ContextEngine:
         self.store = store
 
     async def ingest(self, user_id: str, request: IngestRequest) -> dict[str, Any]:
+        # Validate every claim before writing, so bad evidence cannot leave partial records.
+        for candidate in request.facts:
+            ensure_evidence_is_grounded(
+                request.source.title,
+                request.source.content_excerpt,
+                candidate.evidence_excerpt,
+            )
+        for relationship in request.relationships:
+            ensure_evidence_is_grounded(
+                request.source.title,
+                request.source.content_excerpt,
+                relationship.evidence_excerpt,
+            )
+
         source_data = request.source.model_dump(mode="json")
         source_data["metadata"] = source_data.get("metadata") or {}
         source = await self.store.upsert_source(user_id, source_data)
