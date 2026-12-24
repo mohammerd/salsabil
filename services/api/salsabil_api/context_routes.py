@@ -9,8 +9,10 @@ from salsabil_api.context_models import (
     FactReviewRequest,
     IngestRequest,
     SearchResponse,
+    SourceInput,
 )
-from salsabil_api.dependencies import get_context_engine
+from salsabil_api.dependencies import get_context_engine, get_context_extractor
+from salsabil_api.extractor import ContextExtractor, ExtractionError
 
 router = APIRouter(prefix="/v1/context", tags=["context-engine"])
 
@@ -23,6 +25,31 @@ async def ingest_source(
 ):
     try:
         return await engine.ingest(auth.user_id, request)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/analyze", status_code=status.HTTP_201_CREATED)
+async def analyze_source(
+    source: SourceInput,
+    auth: AuthContext = Depends(get_auth_context),
+    engine: ContextEngine = Depends(get_context_engine),
+    extractor: ContextExtractor = Depends(get_context_extractor),
+):
+    """Extract candidate context with the configured model, then validate and ingest it."""
+    try:
+        extraction = await extractor.extract(source)
+        request = IngestRequest(
+            source=source,
+            entities=extraction.entities,
+            facts=extraction.facts,
+            relationships=extraction.relationships,
+        )
+        return await engine.ingest(auth.user_id, request)
+    except ExtractionError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RuntimeError as exc:
