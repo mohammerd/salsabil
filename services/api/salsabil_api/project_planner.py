@@ -65,7 +65,6 @@ class TinkerProjectPlanner:
             from tinker_cookbook import model_info
             from tinker_cookbook.renderers import get_renderer, get_text_content
             from tinker_cookbook.tokenizer_utils import get_tokenizer
-            from tinker_cookbook.tokenizer_utils import get_tokenizer
         except ImportError as exc:
             raise PlannerUnavailable(
                 "Tinker planning dependencies are not installed. Install the API's optional tinker extra."
