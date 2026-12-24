@@ -61,6 +61,11 @@ def status() -> dict[str, object]:
             "project_workspaces": True,
             "dependency_aware_work_items": True,
             "immutable_action_proposals": True,
+            "project_planning": (
+                "configured"
+                if settings.tinker_planning_enabled and settings.tinker_api_key
+                else "disabled"
+            ),
             "external_action_execution": False,
             "read_only_provider_connections": False,
             "briefings": False,
