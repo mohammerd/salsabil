@@ -88,7 +88,7 @@ class ProjectEngine:
             user_id,
             project_id,
             {
-                "source_id": request.source_id,
+                "source_id": str(request.source_id),
                 "relation": request.relation.value,
                 "note": request.note,
             },
