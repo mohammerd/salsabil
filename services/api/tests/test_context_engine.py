@@ -27,7 +27,8 @@ def make_payload(external_id: str = "synthetic-001") -> dict:
             "source_url": "https://example.org/opportunity",
             "content_excerpt": (
                 "The Northstar Research Award application deadline is "
-                "15 February 2027 at 17:00 Africa/Lagos."
+                "15 February 2027 at 17:00 Africa/Lagos. "
+                "The Northstar Research Award may support the Salsabil project."
             ),
             "occurred_at": NOW.isoformat(),
             "metadata": {"fixture": "synthetic"},
@@ -57,7 +58,7 @@ def make_payload(external_id: str = "synthetic-001") -> dict:
                 "to_name": "Northstar Research Award",
                 "to_type": "opportunity",
                 "confidence": 0.85,
-                "evidence_excerpt": "The award is relevant to the Salsabil project.",
+                "evidence_excerpt": "The Northstar Research Award may support the Salsabil project.",
             }
         ],
     }
@@ -190,4 +191,33 @@ def test_ingest_payload_rejects_naive_timestamps() -> None:
     payload = make_payload()
     payload["facts"][0]["due_at"] = "2027-02-15T17:00:00"
     with pytest.raises(ValueError):
+        IngestRequest.model_validate(payload)
+
+
+def test_ingest_rejects_evidence_not_present_in_source() -> None:
+    store = InMemoryContextStore()
+    engine = ContextEngine(store)
+    payload = make_payload()
+    payload["facts"][0]["evidence_excerpt"] = "The source says something it never said."
+    request = IngestRequest.model_validate(payload)
+
+    with pytest.raises(ValueError, match="Evidence excerpt must appear"):
+        __import__("asyncio").run(engine.ingest(USER_A, request))
+
+    assert len(store.sources) == 0
+    assert len(store.facts) == 0
+
+
+def test_ingest_api_returns_422_for_ungrounded_evidence(context_client: TestClient) -> None:
+    payload = make_payload()
+    payload["relationships"][0]["evidence_excerpt"] = "This sentence is absent from the source."
+    response = context_client.post("/v1/context/ingest", json=payload)
+    assert response.status_code == 422
+    assert "Evidence excerpt must appear" in response.json()["detail"]
+
+
+def test_source_url_rejects_non_http_schemes() -> None:
+    payload = make_payload()
+    payload["source"]["source_url"] = "javascript:alert(1)"
+    with pytest.raises(ValueError, match="http or https"):
         IngestRequest.model_validate(payload)
