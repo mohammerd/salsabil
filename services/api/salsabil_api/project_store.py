@@ -12,6 +12,8 @@ class ProjectStore(Protocol):
     async def list_projects(self, user_id: str) -> list[dict[str, Any]]: ...
     async def get_project(self, user_id: str, project_id: str) -> dict[str, Any] | None: ...
     async def update_project(self, user_id: str, project_id: str, payload: dict[str, Any]) -> dict[str, Any] | None: ...
+    async def link_project_source(self, user_id: str, project_id: str, payload: dict[str, Any]) -> dict[str, Any]: ...
+    async def list_project_sources(self, user_id: str, project_id: str) -> list[dict[str, Any]]: ...
     async def create_work_item(self, user_id: str, project_id: str, payload: dict[str, Any]) -> dict[str, Any]: ...
     async def list_work_items(self, user_id: str, project_id: str) -> list[dict[str, Any]]: ...
     async def update_work_item(self, user_id: str, item_id: str, payload: dict[str, Any]) -> dict[str, Any] | None: ...
@@ -119,6 +121,71 @@ class SupabaseProjectStore:
         if not payload:
             return await self.get_project(user_id, project_id)
         return await self._patch("projects", user_id, project_id, payload)
+
+    async def link_project_source(
+        self, user_id: str, project_id: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        return await self._upsert(
+            "project_sources",
+            "user_id,project_id,source_id",
+            {"user_id": user_id, "project_id": project_id, **payload},
+        )
+
+    async def list_project_sources(
+        self, user_id: str, project_id: str
+    ) -> list[dict[str, Any]]:
+        links = await self._request(
+            "GET", "project_sources",
+            params={
+                "select": "id,source_id,relation,note,created_at",
+                "user_id": f"eq.{user_id}",
+                "project_id": f"eq.{project_id}",
+                "order": "created_at.desc",
+            },
+        )
+        results = []
+        for link in links if isinstance(links, list) else []:
+            sources = await self._request(
+                "GET", "context_sources",
+                params={
+                    "select": "id,provider,title,content_excerpt,occurred_at,source_updated_at,source_url",
+                    "id": f"eq.{link['source_id']}",
+                    "user_id": f"eq.{user_id}",
+                    "limit": "1",
+                },
+            )
+            results.append({
+                **link,
+                "source": sources[0] if isinstance(sources, list) and sources else None,
+            })
+        return results
+
+    async def link_project_source(
+        self, user_id: str, project_id: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        if await self.get_project(user_id, project_id) is None:
+            raise RuntimeError("Project not found for this owner.")
+        key = (user_id, project_id, payload["source_id"])
+        with self._lock:
+            existing = self.project_sources.get(key)
+            saved = existing or {
+                "id": str(uuid4()),
+                "user_id": user_id,
+                "project_id": project_id,
+                **payload,
+            }
+            self.project_sources[key] = saved
+            return saved.copy()
+
+    async def list_project_sources(
+        self, user_id: str, project_id: str
+    ) -> list[dict[str, Any]]:
+        with self._lock:
+            return [
+                row.copy()
+                for (owner, project, _), row in self.project_sources.items()
+                if owner == user_id and project == project_id
+            ]
 
     async def create_work_item(
         self, user_id: str, project_id: str, payload: dict[str, Any]
@@ -261,6 +328,7 @@ class InMemoryProjectStore:
 
     def __init__(self) -> None:
         self.projects: dict[tuple[str, str], dict[str, Any]] = {}
+        self.project_sources: dict[tuple[str, str, str], dict[str, Any]] = {}
         self.work_items: dict[tuple[str, str], dict[str, Any]] = {}
         self.dependencies: dict[tuple[str, str, str, str], dict[str, Any]] = {}
         self.work_events: list[dict[str, Any]] = []
