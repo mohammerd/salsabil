@@ -28,6 +28,16 @@ def ensure_evidence_is_grounded(
         )
 
 
+def fingerprint_source(title: str, content_excerpt: str) -> str:
+    canonical = "\\n".join(
+        (
+            normalized_evidence_text(title),
+            normalized_evidence_text(content_excerpt),
+        )
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def fingerprint_fact(payload: dict[str, Any]) -> str:
     due_at = payload.get("due_at")
     if due_at:
@@ -101,6 +111,9 @@ class ContextEngine:
 
         source_data = request.source.model_dump(mode="json")
         source_data["metadata"] = source_data.get("metadata") or {}
+        source_data["content_hash"] = fingerprint_source(
+            request.source.title, request.source.content_excerpt
+        )
         source = await self.store.upsert_source(user_id, source_data)
 
         entity_refs: dict[tuple[str, str], dict[str, Any]] = {}
