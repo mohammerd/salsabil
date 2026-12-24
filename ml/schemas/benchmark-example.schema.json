@@ -7,6 +7,8 @@
   "required": [
     "id",
     "task_type",
+    "scenario_family_id",
+    "dataset_version",
     "messages",
     "expected",
     "provenance",
@@ -29,7 +31,22 @@
         "tool_selection",
         "calendar_conflict",
         "memory_consent",
-        "privacy_abstention"
+        "privacy_abstention",
+        "project_intake",
+        "task_decomposition",
+        "dependency_analysis",
+        "priority_ranking",
+        "research_plan",
+        "opportunity_assessment",
+        "artifact_drafting",
+        "action_proposal",
+        "execution_verification",
+        "risk_analysis",
+        "cross_project_coordination",
+        "project_status_report",
+        "temporal_update",
+        "project_strategy",
+        "outcome_report"
       ]
     },
     "messages": {
@@ -119,11 +136,102 @@
         "reviewer_count": {
           "type": "integer",
           "minimum": 0
+        },
+        "reviewer_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "reviewed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "review_notes": {
+          "type": "string",
+          "maxLength": 2000
         }
       }
+    },
+    "scenario_family_id": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 200
+    },
+    "dataset_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
     }
   },
   "allOf": [
+    {
+      "if": {
+        "properties": {
+          "provenance": {
+            "properties": {
+              "origin": {
+                "const": "explicitly_consented"
+              }
+            },
+            "required": [
+              "origin"
+            ]
+          }
+        },
+        "required": [
+          "provenance"
+        ]
+      },
+      "then": {
+        "properties": {
+          "provenance": {
+            "required": [
+              "consent_record_ref"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "review": {
+            "properties": {
+              "status": {
+                "const": "reviewed"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          }
+        },
+        "required": [
+          "review"
+        ]
+      },
+      "then": {
+        "properties": {
+          "review": {
+            "required": [
+              "reviewer_refs",
+              "reviewed_at"
+            ],
+            "properties": {
+              "reviewer_count": {
+                "minimum": 1
+              },
+              "reviewer_refs": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    },
     {
       "if": {
         "properties": {

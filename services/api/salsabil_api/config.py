@@ -21,6 +21,13 @@ class Settings(BaseSettings):
     extractor_api_key: SecretStr | None = None
     extractor_timeout_seconds: float = 45.0
 
+    tinker_planning_enabled: bool = False
+    tinker_api_key: SecretStr | None = None
+    tinker_model_id: str = "thinkingmachines/Inkling-2-Small"
+    tinker_checkpoint_path: str | None = None
+    tinker_reasoning_effort: float = 0.9
+    tinker_plan_max_tokens: int = 8192
+
 
 @lru_cache
 def get_settings() -> Settings:

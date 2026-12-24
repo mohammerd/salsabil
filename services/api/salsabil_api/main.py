@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from salsabil_api.config import get_settings
 from salsabil_api.context_routes import router as context_router
+from salsabil_api.project_routes import router as project_router
 
 settings = get_settings()
 
@@ -12,7 +13,7 @@ app = FastAPI(
         "Salsabil Context Engine API. External source integrations and actions "
         "remain disabled until separately configured."
     ),
-    version="0.2.0",
+    version="0.3.0",
     docs_url="/docs" if settings.salsabil_env != "production" else None,
     redoc_url=None,
 )
@@ -26,6 +27,7 @@ app.add_middleware(
 )
 
 app.include_router(context_router)
+app.include_router(project_router)
 
 
 @app.get("/health", tags=["system"])
@@ -38,7 +40,7 @@ def health() -> dict[str, str]:
 def status() -> dict[str, object]:
     """Report implemented capabilities without implying providers are connected."""
     return {
-        "stage": "context_engine_v1",
+        "stage": "project_execution_engine_v1",
         "integrations": {
             "gmail": "disconnected",
             "google_calendar": "disconnected",
@@ -56,6 +58,15 @@ def status() -> dict[str, object]:
             "temporal_relationships": True,
             "context_search": True,
             "deterministic_prioritisation": True,
+            "project_workspaces": True,
+            "dependency_aware_work_items": True,
+            "immutable_action_proposals": True,
+            "project_planning": (
+                "configured"
+                if settings.tinker_planning_enabled and settings.tinker_api_key
+                else "disabled"
+            ),
+            "external_action_execution": False,
             "read_only_provider_connections": False,
             "briefings": False,
             "outbound_calls": False,

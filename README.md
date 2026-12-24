@@ -2,7 +2,7 @@
 
 **Salsabil is an open-source, privacy-first personal intelligence platform.** It connects fragmented information across email, calendars, research, opportunities and work tools into an evidence-linked picture of what matters, what is changing and what deserves attention next. Conversation and voice are interfaces; the persistent intelligence system is the product.
 
-The dashboard and Context Engine are under active development. Google accounts, GitHub, public-source feeds, scheduled briefings and phone calls are not connected yet.
+The dashboard, Context Engine and Project Engine are under active development. Google accounts, GitHub, public-source feeds, scheduled briefings, provider-side execution and phone calls are not connected yet.
 
 ## Principles
 
@@ -22,7 +22,10 @@ The dashboard and Context Engine are under active development. Google accounts, 
 - [x] Deterministic attention scoring and full-text retrieval
 - [x] RLS draft with composite tenant foreign keys
 - [x] SalsabilBench schema, synthetic draft fixtures and dataset validation
-- [x] Gemma 4 31B IT QLoRA training scaffold and Qwen3.8-27B comparison plan
+- [x] Inkling 2 Small on Tinker as the selected model for Salsabil post-training
+- [x] SalsabilOpsBench generator, reviewer workflow and leakage-safe split tooling
+- [x] Budget-gated Tinker SFT runner (dry-run default)
+- [x] Project and work engine with planning history and proposed-task acceptance
 - [ ] Provision and verify a dedicated Salsabil Supabase project
 - [ ] Deploy the API and authenticated dashboard
 - [ ] Connect read-only sources
@@ -47,13 +50,13 @@ ml/                        SalsabilBench, dataset registry and model research
 - `GET /v1/context/overview`: context and priority overview.
 - `PATCH /v1/context/facts/{id}/review`: accept or reject a candidate fact.
 
-The engine currently accepts structured extraction candidates. A live model extractor and external source connectors are not enabled. The Supabase migration is a draft and has not been applied to a live project.
+The Context Engine accepts structured extraction candidates and has an optional model extractor. The Project Engine adds project workspaces, dependency-aware tasks, source links, Tinker-backed draft planning and explicit plan acceptance into proposed work items. The current feature branch does not yet include live external source connectors or provider action executors. The Supabase migrations are drafts and have not been applied to a live project.
 
 ## Model research
 
-The first large-model experiment is QLoRA SFT on `google/gemma-4-31B-it`, with Qwen3.8-27B as a comparison candidate. This is adapter fine-tuning of a released model, not pretraining a new 30B foundation model. Training requires a reviewed, licensed dataset and a frozen held-out benchmark; no training run has started.
+The selected model is `thinkingmachines/Inkling-2-Small` through Tinker, using LoRA supervised fine-tuning. It is post-training of a released 594B total / 17B active MoE model, not pretraining a new foundation model. Training requires reviewed, licensed SalsabilOpsBench data and a frozen held-out benchmark. The runner defaults to a dry run; no paid training run has started.
 
-Read [model selection](docs/model-selection.md), [model development](docs/model-development.md), [dataset sources](ml/data-sources.md) and [SalsabilBench](ml/evals/README.md).
+Read [model selection](docs/model-selection.md), [model development](docs/model-development.md), [dataset sources](ml/data-sources.md), [SalsabilBench](ml/evals/README.md) and [Tinker training instructions](ml/training/README.md). To generate the synthetic draft corpus, run the [Generate SalsabilOpsBench workflow](https://github.com/mohammerd/salsabil/actions/workflows/generate-salsabilopsbench.yml).
 
 ## Local development
 

@@ -1,0 +1,97 @@
+name: Generate SalsabilOpsBench draft corpus
+
+on:
+  workflow_dispatch:
+    inputs:
+      examples_per_family:
+        description: "Synthetic drafts per task family (15 task families; default 100 = 1,500 records)"
+        required: false
+        default: "100"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    name: Generate and validate synthetic draft corpus
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install dataset tooling
+        run: python -m pip install "jsonschema>=4.25.0,<5" "PyYAML>=6.0.2,<7"
+      - name: Generate original synthetic records
+        run: |
+          python ml/scripts/generate_synthetic_corpus.py \
+            --examples-per-family "${{ inputs.examples_per_family }}" \
+            --output ml/datasets/build/salsabilopsbench.v0.2.0.drafts.jsonl
+      - name: Validate schema and provenance
+        run: |
+          python ml/scripts/validate_dataset.py \
+            --input ml/datasets/build/salsabilopsbench.v0.2.0.drafts.jsonl \
+            --allow-drafts
+      - name: Export human review queue
+        run: |
+          python ml/scripts/export_review_queue.py \
+            --input ml/datasets/build/salsabilopsbench.v0.2.0.drafts.jsonl \
+            --output ml/datasets/build/salsabilopsbench.v0.2.0.review-queue.csv
+      - name: Write dataset manifest and review instructions
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          from collections import Counter
+          from pathlib import Path
+
+          root = Path("ml/datasets/build")
+          data_path = root / "salsabilopsbench.v0.2.0.drafts.jsonl"
+          rows = [
+              json.loads(line)
+              for line in data_path.read_text(encoding="utf-8").splitlines()
+              if line.strip()
+          ]
+          digest = hashlib.sha256(data_path.read_bytes()).hexdigest()
+          manifest = {
+              "dataset": "SalsabilOpsBench",
+              "version": "0.2.0",
+              "status": "draft_not_training_ready",
+              "origin": "original_synthetic_salsabil_scenarios",
+              "license": "CC-BY-4.0",
+              "records": len(rows),
+              "task_families": dict(sorted(Counter(row["task_type"] for row in rows).items())),
+              "scenario_groups": len({row["scenario_family_id"] for row in rows}),
+              "reviewed_records": sum(row["review"]["status"] == "reviewed" for row in rows),
+              "sha256": digest,
+              "training_allowed": "only after human review, provenance validation and group-disjoint train/validation/test split",
+              "private_user_data_included": False,
+          }
+          (root / "dataset-manifest.json").write_text(
+              json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+          )
+          (root / "REVIEW-INSTRUCTIONS.md").write_text(
+              "# SalsabilOpsBench review instructions\n\n"
+              "These records are synthetic drafts, not training-ready labels. "
+              "Review each expected output against its prompt, select reviewed or rejected, "
+              "provide a reviewer reference and rationale, and make corrections only when you "
+              "can justify the expected output. Use the supplied review queue CSV. "
+              "Import decisions with ml/scripts/import_review_decisions.py, then create "
+              "group-disjoint splits with ml/scripts/prepare_splits.py. "
+              "Do not train on this draft artifact.\n",
+              encoding="utf-8",
+          )
+          print(json.dumps(manifest, indent=2))
+          PY
+      - name: Upload dataset and review queue
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: salsabilopsbench-v0.2.0-drafts
+          path: |
+            ml/datasets/build/salsabilopsbench.v0.2.0.drafts.jsonl
+            ml/datasets/build/salsabilopsbench.v0.2.0.review-queue.csv
+            ml/datasets/build/dataset-manifest.json
+            ml/datasets/build/REVIEW-INSTRUCTIONS.md
+          if-no-files-found: error
+          retention-days: 14
